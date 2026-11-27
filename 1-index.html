@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Atelier · Visual HTML Editor</title>
+<meta name="description" content="A browser-based visual HTML editor. Design, arrange and export HTML layouts. No backend, no build step.">
+<meta name="theme-color" content="#101113">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23101113'/%3E%3Cpath d='M9 22 16 8l7 14' fill='none' stroke='%237b8bff' stroke-width='2.4' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M12 18h8' stroke='%23e6e7ea' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-theme="dark">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M5 19 12 5l7 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M8.2 14.5h7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24"><path d="M5 3.5 18.5 10l-6 1.8L10 18z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11m0-1V5a1.5 1.5 0 0 1 3 0v6m0-4.5a1.5 1.5 0 0 1 3 0V14c0 4-2.5 6.5-6 6.5S6 18 5 15.5l-1.4-3.2a1.5 1.5 0 0 1 2.6-1.4L8 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-heading" viewBox="0 0 24 24"><path d="M6 5v14M18 5v14M6 12h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-paragraph" viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="9" cy="10" r="1.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-shape" viewBox="0 0 24 24"><path d="M12 4.5 20 19H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="i-line" viewBox="0 0 24 24"><path d="M5 19 19 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-button" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 12h8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-frame" viewBox="0 0 24 24"><path d="M7 3v18M17 3v18M3 7h18M3 17h18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-container" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2.4"/></symbol>
+    <symbol id="i-html" viewBox="0 0 24 24"><path d="m8.5 8-4 4 4 4m7-8 4 4-4 4M13.5 6l-3 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-group" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2"/><rect x="7" y="7" width="6" height="6" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="11" y="11" width="6" height="6" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-ungroup" viewBox="0 0 24 24"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="12" y="12" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4M4.5 15v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4-4m-4 4-4-4M4.5 15v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-assets" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 4 8.5 4.5L12 13 3.5 8.5zM3.5 12.5 12 17l8.5-4.5M3.5 16.5 12 21l8.5-4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7 4.5 11.5 9 16M5 11.5h8.5a5 5 0 0 1 0 10H11" transform="translate(0 -3)" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 7 4.5 4.5L15 16m4-4.5h-8.5a5 5 0 0 0 0 10H13" transform="translate(0 -3)" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9m6 0h3.5A1.5 1.5 0 0 1 20 5.5V9m0 6v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 5.8A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-3 3.7M6.3 7.6A16 16 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 3.8-.8M10 10a2.8 2.8 0 0 0 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 10.5V8a4 4 0 0 1 7.5-1.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="15.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 12h6M9 16h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-duplicate" viewBox="0 0 24 24"><rect x="4" y="4" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 20h9a2 2 0 0 0 2-2V9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 7V4.5h4V7M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12M10 11v5.5M14 11v5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1.2" fill="currentColor"/><circle cx="15" cy="7" r="1.2" fill="currentColor"/><circle cx="9" cy="12" r="1.2" fill="currentColor"/><circle cx="15" cy="12" r="1.2" fill="currentColor"/><circle cx="9" cy="17" r="1.2" fill="currentColor"/><circle cx="15" cy="17" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-align-left" viewBox="0 0 24 24"><path d="M4 4v16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><rect x="7" y="6.5" width="12" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7" y="13.5" width="7" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-align-hcenter" viewBox="0 0 24 24"><path d="M12 3v18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><rect x="5" y="6.5" width="14" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="8" y="13.5" width="8" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-align-right" viewBox="0 0 24 24"><path d="M20 4v16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><rect x="5" y="6.5" width="12" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10" y="13.5" width="7" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-align-top" viewBox="0 0 24 24"><path d="M4 4h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><rect x="6.5" y="7" width="4" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="13.5" y="7" width="4" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-align-vcenter" viewBox="0 0 24 24"><path d="M3 12h18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><rect x="6.5" y="5" width="4" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="13.5" y="8" width="4" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-align-bottom" viewBox="0 0 24 24"><path d="M4 20h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><rect x="6.5" y="5" width="4" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="13.5" y="10" width="4" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-dist-h" viewBox="0 0 24 24"><path d="M4 4v16M20 4v16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><rect x="9.5" y="7" width="5" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-dist-v" viewBox="0 0 24 24"><path d="M4 4h16M4 20h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><rect x="7" y="9.5" width="10" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-front" viewBox="0 0 24 24"><rect x="4" y="4" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.4 2"/><rect x="10" y="10" width="10" height="10" rx="1.5" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><rect x="10" y="10" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.4 2"/><rect x="4" y="4" width="10" height="10" rx="1.5" fill="currentColor" fill-opacity=".25" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 24 24"><path d="M12 19V6m0 0-4.5 4.5M12 6l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-backward" viewBox="0 0 24 24"><path d="M12 5v13m0 0-4.5-4.5M12 18l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8.5 8-4 4 4 4m7-8 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-layout" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9.5 4.5v15M9.5 11h11" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9.5 4.5v15" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M14.5 4.5v15" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4h-3.5v8a2.5 2.5 0 0 1-5 0V4zM6 8h3.5M14.5 8H18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-ratio" viewBox="0 0 24 24"><path d="M10 14a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-.8.8M14 10a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l.8-.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M4.5 4.5v4h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-format" viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4.5 4.5v11.5a1 1 0 0 1-1 1h-10.5a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM13.5 3.5V8H18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 10.5h.01M10 10.5h.01M13 10.5h.01M16 10.5h.01M8 14h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-bold" viewBox="0 0 24 24"><path d="M7 5h5.5a3.2 3.2 0 0 1 0 6.4H7zM7 11.4h6.5a3.3 3.3 0 0 1 0 6.6H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-italic" viewBox="0 0 24 24"><path d="M10 5h7M7 19h7M14 5l-4 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-underline" viewBox="0 0 24 24"><path d="M7 4.5v6.5a5 5 0 0 0 10 0V4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-strike" viewBox="0 0 24 24"><path d="M4 12h16M16.5 7.5C16 5.8 14.3 5 12 5S7.5 6 7.5 8c0 1.5 1.2 2.4 4.5 3m0 1c3 .6 4.5 1.5 4.5 3.5S14.5 19 12 19s-4.3-.9-4.8-2.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-ta-left" viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-ta-center" viewBox="0 0 24 24"><path d="M4 6h16M7 10h10M4 14h16M7 18h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-ta-right" viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-ta-justify" viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4.5v4h-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-.8.8M14 10a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l.8-.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 20h6M12 16.5V20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-tablet" viewBox="0 0 24 24"><rect x="5.5" y="3.5" width="13" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 17.5h2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7.5" y="3" width="9" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 18h2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 11v5M12 8h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<div id="app">
+  <header id="topbar" role="toolbar" aria-label="Main toolbar">
+    <div class="tb-group tb-left">
+      <button class="btn icon" id="btn-toggle-left" data-tip="Toggle left panel" aria-label="Toggle left panel"><svg class="ic"><use href="#i-panel-left"/></svg></button>
+      <div class="brand" aria-label="Atelier"><svg class="ic logo"><use href="#i-logo"/></svg><span class="brand-name">Atelier</span></div>
+      <span class="tb-sep hide-sm"></span>
+      <button class="project-name" id="project-name" data-tip="Rename project" aria-label="Project name, click to rename">Untitled</button>
+    </div>
+    <div class="tb-group tb-center">
+      <button class="btn icon" id="btn-undo" data-tip="Undo (Ctrl+Z)" aria-label="Undo"><svg class="ic"><use href="#i-undo"/></svg></button>
+      <button class="btn icon" id="btn-redo" data-tip="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg class="ic"><use href="#i-redo"/></svg></button>
+      <span class="save-status" id="save-status" role="status" aria-live="polite"><i class="dot"></i><span id="save-text">Saved</span></span>
+      <span class="tb-sep hide-sm"></span>
+      <div class="zoom-group">
+        <button class="btn icon hide-sm" id="btn-zoom-out" data-tip="Zoom out (Ctrl+-)" aria-label="Zoom out"><svg class="ic"><use href="#i-minus"/></svg></button>
+        <button class="btn zoom-val" id="btn-zoom" data-tip="Zoom presets" aria-label="Zoom level, open presets" aria-haspopup="menu">100%</button>
+        <button class="btn icon hide-sm" id="btn-zoom-in" data-tip="Zoom in (Ctrl++)" aria-label="Zoom in"><svg class="ic"><use href="#i-plus"/></svg></button>
+        <button class="btn icon hide-sm" id="btn-fit" data-tip="Fit canvas (Shift+1)" aria-label="Fit canvas"><svg class="ic"><use href="#i-fit"/></svg></button>
+      </div>
+    </div>
+    <div class="tb-group tb-right">
+      <div class="seg mode-seg hide-xs" role="tablist" aria-label="Editor mode">
+        <button role="tab" id="mode-visual" class="active" aria-selected="true" data-tip="Visual mode"><svg class="ic"><use href="#i-layout"/></svg><span>Visual</span></button>
+        <button role="tab" id="mode-code" aria-selected="false" data-tip="Code mode"><svg class="ic"><use href="#i-code"/></svg><span>Code</span></button>
+      </div>
+      <button class="btn icon show-xs" id="btn-mode-toggle" data-tip="Switch visual / code" aria-label="Switch between visual and code mode"><svg class="ic"><use href="#i-code"/></svg></button>
+      <button class="btn" id="btn-preview" data-tip="Preview (Ctrl+P)" aria-label="Preview"><svg class="ic"><use href="#i-play"/></svg><span class="lbl">Preview</span></button>
+      <button class="btn primary" id="btn-export" data-tip="Export" aria-label="Export" aria-haspopup="menu"><svg class="ic"><use href="#i-download"/></svg><span class="lbl">Export</span></button>
+      <button class="btn icon" id="btn-settings" data-tip="Settings" aria-label="Settings" aria-haspopup="menu"><svg class="ic"><use href="#i-settings"/></svg></button>
+      <button class="btn icon" id="btn-toggle-right" data-tip="Toggle inspector" aria-label="Toggle inspector"><svg class="ic"><use href="#i-panel-right"/></svg></button>
+    </div>
+  </header>
+
+  <div id="main">
+    <nav id="rail" aria-label="Tools"></nav>
+
+    <aside id="leftpanel" aria-label="Layers and assets">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab active" data-tab="layers" aria-selected="true"><svg class="ic"><use href="#i-layers"/></svg>Layers</button>
+        <button role="tab" class="tab" data-tab="insert" aria-selected="false"><svg class="ic"><use href="#i-plus"/></svg>Insert</button>
+        <button role="tab" class="tab" data-tab="assets" aria-selected="false"><svg class="ic"><use href="#i-assets"/></svg>Assets</button>
+      </div>
+      <div class="tabpane active" id="pane-layers">
+        <div class="pane-actions" id="layer-actions"></div>
+        <div id="layers" role="tree" aria-label="Layers"></div>
+      </div>
+      <div class="tabpane" id="pane-insert"><div class="insert-grid" id="insert-grid"></div></div>
+      <div class="tabpane" id="pane-assets">
+        <div class="pane-actions">
+          <button class="btn sm" id="asset-upload"><svg class="ic"><use href="#i-upload"/></svg>Upload</button>
+          <button class="btn sm" id="asset-url"><svg class="ic"><use href="#i-link"/></svg>From URL</button>
+          <button class="btn sm" id="asset-clean" data-tip="Delete assets not used on the canvas"><svg class="ic"><use href="#i-trash"/></svg>Unused</button>
+        </div>
+        <div class="asset-grid" id="asset-grid"></div>
+        <p class="hint">PNG, JPG, SVG and WebP. Drag an asset onto the canvas, or double-click it to insert.</p>
+      </div>
+    </aside>
+    <div class="scrim" id="scrim"></div>
+
+    <section id="stage">
+      <div id="viewport" tabindex="0" aria-label="Design canvas">
+        <div id="world">
+          <div id="artboard-label"></div>
+          <div id="artboard"><div id="grid-overlay"></div><div id="empty-hint"><svg class="ic"><use href="#i-plus"/></svg><b>Empty canvas</b><span>Pick a tool on the left and draw, or drag an element from the Insert tab.</span></div></div>
+          <div id="overlay"></div>
+        </div>
+        <div id="marquee" hidden></div>
+      </div>
+      <div class="floatbar" id="floatbar" role="toolbar" aria-label="Canvas options">
+        <button class="btn icon" id="fb-grid" data-tip="Toggle grid (Ctrl+')" aria-label="Toggle grid" aria-pressed="false"><svg class="ic"><use href="#i-grid"/></svg></button>
+        <button class="btn icon" id="fb-snap" data-tip="Snap to grid (Ctrl+;)" aria-label="Toggle snap to grid" aria-pressed="false"><svg class="ic"><use href="#i-magnet"/></svg></button>
+        <span class="tb-sep"></span>
+        <button class="btn icon" id="fb-front" data-tip="Bring to front (Ctrl+Shift+])" aria-label="Bring to front"><svg class="ic"><use href="#i-front"/></svg></button>
+        <button class="btn icon" id="fb-fwd" data-tip="Bring forward (Ctrl+])" aria-label="Bring forward"><svg class="ic"><use href="#i-forward"/></svg></button>
+        <button class="btn icon" id="fb-bwd" data-tip="Send backward (Ctrl+[)" aria-label="Send backward"><svg class="ic"><use href="#i-backward"/></svg></button>
+        <button class="btn icon" id="fb-back" data-tip="Send to back (Ctrl+Shift+[)" aria-label="Send to back"><svg class="ic"><use href="#i-back"/></svg></button>
+      </div>
+    </section>
+
+    <section id="codeview" hidden aria-label="Code editor">
+      <div class="code-head">
+        <div class="seg" role="tablist" aria-label="Code tabs">
+          <button role="tab" class="active" data-ctab="html" aria-selected="true">HTML</button>
+          <button role="tab" data-ctab="css" aria-selected="false">CSS</button>
+          <button role="tab" data-ctab="preview" aria-selected="false">Live Preview</button>
+        </div>
+        <span class="code-status" id="code-status" role="status"></span>
+        <div class="code-actions">
+          <button class="btn sm" id="code-format" data-tip="Format the current tab"><svg class="ic"><use href="#i-format"/></svg><span class="lbl">Format</span></button>
+          <button class="btn sm" id="code-copy" data-tip="Copy the current tab"><svg class="ic"><use href="#i-copy"/></svg><span class="lbl">Copy</span></button>
+          <button class="btn sm" id="code-dl" data-tip="Download the current tab"><svg class="ic"><use href="#i-download"/></svg><span class="lbl">Download</span></button>
+          <button class="btn sm primary" id="code-apply" data-tip="Apply code to the canvas now"><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Apply</span></button>
+        </div>
+      </div>
+      <div class="code-body">
+        <div class="code-pane active" id="cp-html"></div>
+        <div class="code-pane" id="cp-css"></div>
+        <div class="code-pane" id="cp-preview"><iframe id="code-preview-frame" title="Live preview" sandbox="allow-same-origin"></iframe></div>
+      </div>
+    </section>
+
+    <aside id="inspector" aria-label="Properties"></aside>
+  </div>
+</div>
+
+<div id="preview-layer" hidden>
+  <div class="pv-bar">
+    <div class="seg" role="group" aria-label="Preview width">
+      <button class="active" data-pw="100%" data-tip="Full width" aria-label="Full width"><svg class="ic"><use href="#i-monitor"/></svg></button>
+      <button data-pw="820px" data-tip="Tablet width" aria-label="Tablet width"><svg class="ic"><use href="#i-tablet"/></svg></button>
+      <button data-pw="390px" data-tip="Phone width" aria-label="Phone width"><svg class="ic"><use href="#i-phone"/></svg></button>
+    </div>
+    <span class="pv-title">Preview</span>
+    <button class="btn" id="pv-close" aria-label="Close preview"><svg class="ic"><use href="#i-close"/></svg>Close</button>
+  </div>
+  <div class="pv-stage"><iframe id="pv-frame" title="Design preview" sandbox="allow-same-origin"></iframe></div>
+</div>
+
+<div id="menu" class="menu" role="menu" hidden></div>
+<div id="tooltip" role="tooltip" hidden></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="dialog-root"></div>
+<input type="file" id="file-input" accept=".png,.jpg,.jpeg,.svg,.webp,image/png,image/jpeg,image/svg+xml,image/webp" multiple hidden>
+<input type="file" id="json-input" accept=".json,application/json" hidden>
+
+<script src="script.js"></script>
+</body>
+</html>
