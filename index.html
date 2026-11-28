@@ -153,8 +153,23 @@
           <button class="btn sm" id="asset-url"><svg class="ic"><use href="#i-link"/></svg>From URL</button>
           <button class="btn sm" id="asset-clean" data-tip="Delete assets not used on the canvas"><svg class="ic"><use href="#i-trash"/></svg>Unused</button>
         </div>
+        <div class="asset-tools">
+          <input class="in" id="asset-q" type="search" placeholder="Search name or tag" aria-label="Search assets" autocomplete="off">
+          <div class="asset-row">
+            <select id="asset-filter" aria-label="Filter by type"><option value="all">All types</option><option value="png">PNG</option><option value="jpg">JPG</option><option value="svg">SVG</option><option value="webp">WebP</option><option value="gif">GIF</option></select>
+            <select id="asset-show" aria-label="Show"><option value="all">All</option><option value="fav">Favorites</option><option value="recent">Recently used</option><option value="unused">Unused</option></select>
+          </div>
+          <div class="asset-row">
+            <select id="asset-sort" aria-label="Sort assets"><option value="added">Newest</option><option value="oldest">Oldest</option><option value="name">Name A-Z</option><option value="nameDesc">Name Z-A</option><option value="size">Largest</option><option value="used">Recently used</option></select>
+            <button class="tgl" id="asset-view" aria-label="Toggle list view" aria-pressed="false"><svg class="ic"><use href="#i-layers"/></svg></button>
+            <span id="asset-count" class="hint" style="margin:0"></span>
+          </div>
+          <div id="asset-folders" class="folders"></div>
+        </div>
+        <div id="asset-status" class="asset-status" hidden></div>
         <div class="asset-grid" id="asset-grid"></div>
-        <p class="hint">PNG, JPG, SVG and WebP. Drag an asset onto the canvas, or double-click it to insert.</p>
+        <div id="asset-preview" class="asset-prev" hidden></div>
+        <p class="hint">PNG, JPG, SVG, WebP and GIF up to 10 MB. Click an asset to preview it, double-click or press Enter to insert, or drag it onto the canvas. Drop files here to upload.</p>
       </div>
     </aside>
     <div class="scrim" id="scrim"></div>
