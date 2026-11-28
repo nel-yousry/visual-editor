@@ -558,3 +558,29 @@ body.cs-dragging iframe{pointer-events:none}
   .code-head .seg button{min-height:40px;min-width:44px}
   .code-foot{gap:8px;padding:4px 8px}
 }
+
+/* ---- Phase 7: viewport bar ---- */
+#stage{position:relative;display:flex;flex-direction:column}
+#stage>#viewport{position:relative;inset:auto;flex:1 1 0;min-height:0}
+#vp-bar{position:relative;flex:none;margin:6px auto 0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 8px;max-width:calc(100% - 16px);padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.25);font-size:12px;color:var(--muted)}
+.vp-seg{display:flex;gap:2px;flex-wrap:wrap}
+.vp-b{height:28px;padding:0 10px;background:var(--raise);border:1px solid var(--line);color:var(--text);border-radius:6px;font:inherit;cursor:pointer}
+.vp-b[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.vp-f{display:flex;align-items:center;gap:4px}
+.vp-f input{width:64px;height:28px;background:var(--raise);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:0 6px;font:inherit}
+.vp-info{flex:1 1 100%;text-align:center;white-space:normal}
+#vp-bar[data-ctx="tablet"] .vp-info,#vp-bar[data-ctx="mobile"] .vp-info{color:var(--warn)}
+@media (max-width:720px){.vp-b{min-height:40px;min-width:40px}.vp-f input{height:40px}}
+
+.resp-strip{margin:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--raise);font-size:12px;color:var(--muted)}
+.resp-strip[data-ctx="tablet"],.resp-strip[data-ctx="mobile"]{border-color:var(--warn)}
+.rs-h{display:flex;justify-content:space-between;gap:8px;color:var(--text);margin-bottom:4px}
+.rs-ctx{color:var(--warn)}
+.rs-note{margin:4px 0;line-height:1.4}
+.rs-row{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.rs-row span{margin-right:4px}
+.rs-hide,.rs-chip{min-height:28px;padding:0 8px;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:6px;font:inherit;cursor:pointer}
+.rs-hide[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.rs-ov{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.rs-chip{border-color:var(--warn)}
+@media (max-width:720px){.rs-hide,.rs-chip{min-height:40px}}
