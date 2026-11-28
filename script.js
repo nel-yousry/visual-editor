@@ -1,4 +1,4 @@
-/* Atelier core: utilities, state, tree, history, persistence, assets, code generation */
+/* Pinaxel core: utilities, state, tree, history, persistence, assets, code generation */
 (function(){
 'use strict';
 const A = window.A = {};
@@ -340,7 +340,7 @@ A.dataUrlBytes = function(src){
   return new TextEncoder().encode(decodeURIComponent(body));
 };
 })();
-/* Atelier canvas: rendering, selection overlay, pointer interactions, element operations */
+/* Pinaxel canvas: rendering, selection overlay, pointer interactions, element operations */
 (function(){
 'use strict';
 const A = window.A, $ = A.$;
@@ -977,7 +977,7 @@ viewport.addEventListener('drop', async e => {
 });
 new ResizeObserver(() => { A.applyView(); }).observe(viewport);
 })();
-/* Atelier UI: tools rail, layers, assets, inspector, menus, dialogs */
+/* Pinaxel UI: tools rail, layers, assets, inspector, menus, dialogs */
 (function(){
 'use strict';
 const A = window.A, $ = A.$, $$ = A.$$, ic = A.icon;
@@ -1465,7 +1465,7 @@ ui.renderInspector = function(){
   }
 };
 })();
-/* Atelier code mode: highlighted editors, formatter, live preview, code -> canvas sync */
+/* Pinaxel code mode: highlighted editors, formatter, live preview, code -> canvas sync */
 (function(){
 'use strict';
 const A = window.A, $ = A.$, $$ = A.$$, esc = A.esc;
@@ -1672,7 +1672,7 @@ $$('[data-ctab]').forEach(b => b.addEventListener('click', () => code.showTab(b.
 
 code.leave = async function(){ if(dirtyCode) await code.apply(true); };
 })();
-/* Atelier main: wiring, export/import, example project, boot */
+/* Pinaxel main: wiring, export/import, example project, boot */
 (function(){
 'use strict';
 const A = window.A, $ = A.$, $$ = A.$$, ui = A.ui;
@@ -1691,7 +1691,7 @@ async function buildExample(){
     N('rect', {name:'Hero card', x:660, y:90, w:480, h:560, fill:'#e9e7ff', br:28, sh:{x:0, y:24, b:60, c:'rgba(23,24,27,0.18)'}}),
     N('image', {name:'Hero illustration', x:660, y:90, w:480, h:560, src:'asset:sample-art', br:28, fit:'cover', ar:false}),
     N('circle', {name:'Accent dot', x:1080, y:56, w:84, h:84, fill:'#f2b84b', sh:{x:0, y:10, b:24, c:'rgba(0,0,0,0.2)'}}),
-    N('text', {name:'Brand', x:80, y:60, w:220, h:30, text:'ATELIER STUDIO', fs:15, fw:'700', ls:3, color:'#17181b'}),
+    N('text', {name:'Brand', x:80, y:60, w:220, h:30, text:'PINAXEL STUDIO', fs:15, fw:'700', ls:3, color:'#17181b'}),
     N('heading', {name:'Headline', x:80, y:190, w:560, h:200, text:'Design it visually.\nShip it as HTML.', fs:58, fw:'800', lh:1.05, ls:-2, color:'#17181b'}),
     N('paragraph', {name:'Subtitle', x:80, y:420, w:470, h:96, text:'Drag, resize and style elements on the canvas. Everything you build exports as clean, standalone HTML and CSS.', fs:19, color:'#55575e', lh:1.55}),
     N('button', {name:'Primary button', x:80, y:552, w:190, h:56, text:'Get started', fill:'#17181b', color:'#ffffff', br:28, fs:17, fw:'600'}),
@@ -1738,7 +1738,7 @@ async function importJSON(file){
     for(const a of (data.assets || [])) if(a && a.id && a.src){ await A.addAsset(a); }
     A.state = A.normalizeState(data.project); A.sel = []; A.histReset(); A.saveNow(); A.refresh(true); ui.renderAssets(); A.fit();
     ui.toast('Imported “' + A.state.name + '”');
-  }catch(e){ ui.toast('That file is not a valid Atelier project JSON', true); }
+  }catch(e){ ui.toast('That file is not a valid Pinaxel project JSON', true); }
 }
 $('#json-input').addEventListener('change', e => { const f = e.target.files[0]; if(f) importJSON(f); e.target.value = ''; });
 
