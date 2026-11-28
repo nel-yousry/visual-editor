@@ -9,7 +9,7 @@ A browser-based visual design studio. Draw, arrange and style elements on a canv
 
 ## What it does
 
-- **Canvas:** artboard, pan (Space or Hand tool), wheel/pinch zoom, fit, grid, snap-to-grid, marquee and Shift multi-select, move, resize (corners and edges), rotate, align, distribute, z-order.
+- **Canvas:** artboard, pan (Space, Hand tool or middle mouse), wheel/pinch zoom toward the pointer (10% to 400%), Fit artboard, Fit to screen, Zoom to selection, grid, snap-to-grid, smart guides (snap to artboard edges and centre and to other elements' edges and centres, with spacing readouts), marquee (Alt = fully inside) and Shift/Ctrl/Cmd multi-select, move, 8-handle resize, rotate (single or multi-selection around a shared centre, Shift = 15 degree steps), align, distribute, z-order. Hold Alt while dragging to turn snapping off. Esc cancels a drag, resize or rotate.
 - **Elements:** text, heading, paragraph, image, rectangle, circle, line, shape (triangle, star, hexagon and more), button, frame, container, custom HTML. Double-click text to edit it on the canvas.
 - **Layers:** rename, select, drag to reorder or into groups, show/hide, lock, duplicate, delete, group and nested groups. Selection is synced with the canvas.
 - **Inspector:** position, size, rotation, aspect lock, fill, opacity, border, radius, shadow, blur, full typography. Changes apply live in both directions.
@@ -20,7 +20,7 @@ A browser-based visual design studio. Draw, arrange and style elements on a canv
 
 ## Shortcuts
 
-`V` select, `H` hand, `T` text, `I` image, `S` shape, `R` rectangle, `O` circle, `L` line, `B` button, `F` frame, `Space` pan, `Ctrl/Cmd+C/V/D` copy paste duplicate, `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Shift+Z` redo, `Ctrl/Cmd+A` select all, `Del` delete, arrows nudge (Shift = 10px), `Ctrl/Cmd+G` group, `Ctrl/Cmd+Shift+G` ungroup, `Ctrl/Cmd+]` / `[` order, `Ctrl/Cmd+S` save, `Ctrl/Cmd+P` preview, `?` all shortcuts.
+`V` select, `H` hand, `T` text, `I` image, `S` shape, `R` rectangle, `O` circle, `L` line, `B` button, `F` frame, `Space` pan, `Ctrl/Cmd+C/V/D` copy paste duplicate, `Ctrl/Cmd+Z` undo, `Ctrl/Cmd+Shift+Z` redo, `Ctrl/Cmd+A` select all, `Del` delete, arrows nudge (Shift = 10px), `Ctrl/Cmd+G` group, `Ctrl/Cmd+Shift+G` ungroup, `Ctrl/Cmd+]` / `[` order, `Shift+1/2/3` fit artboard / zoom to selection / fit to screen, `Esc` cancel a drag, `Ctrl/Cmd+S` save, `Ctrl/Cmd+P` preview, `?` all shortcuts.
 
 ## Known limitations
 
