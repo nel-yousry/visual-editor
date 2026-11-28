@@ -2173,6 +2173,7 @@ code.reset = function(){ clearTimeout(applyTimer); dirtyCode = false; if(inited 
 code.onStateChanged = function(){ if(A.mode === 'code' && inited && !dirtyCode && !applying && syncedSig !== A.sig(A.snapshot())) generate(); };
 
 /* ---------- parse code back into the canvas ---------- */
+let res_unsupported = [];
 async function parse(html, css){
   const fr = document.createElement('iframe'); fr.setAttribute('sandbox', 'allow-same-origin'); fr.style.cssText = 'position:fixed;left:-9999px;top:0;width:1600px;height:1200px;visibility:hidden;pointer-events:none';
   fr.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>' + css.replace(/<\/style/gi, '<\\/style') + '</style></head><body>' + html + '</body></html>';
@@ -2181,7 +2182,7 @@ async function parse(html, css){
     const d = fr.contentDocument, w = fr.contentWindow; const abEl = d.querySelector('.artboard') || d.body;
     const abcs = w.getComputedStyle(abEl); const ab = {name: abEl.dataset.name || 'Artboard', w: Math.round(parseFloat(abcs.width)) || A.state.artboard.w, h: Math.round(parseFloat(abcs.height)) || A.state.artboard.h, bg: colorOf(abcs.backgroundColor) || A.state.artboard.bg};
     if(abEl === d.body){ ab.w = A.state.artboard.w; ab.h = A.state.artboard.h; }
-    const abr = abEl.getBoundingClientRect(); const root = []; const groupMap = new Map(); const used = new Set();
+    const abr = abEl.getBoundingClientRect(); const byId = new Map(); const root = []; const groupMap = new Map(); const used = new Set();
     const num = v => { const f = parseFloat(v); return isNaN(f) ? 0 : f; };
     const proc = (el, root, par) => {
       const cs = w.getComputedStyle(el), tag = el.tagName.toLowerCase();
@@ -2189,11 +2190,11 @@ async function parse(html, css){
       const r = el.getBoundingClientRect(); const abs = cs.position === 'absolute';
       const n = A.newNode(type); if(el.dataset.id && !used.has(el.dataset.id)){ n.id = el.dataset.id; } used.add(n.id);
       n.name = el.dataset.name || A.TYPES[type].label;
-      const og = A.originOf(par);
+      const og = A.originOf(par); byId.set(n.id, {n, og});
       if(abs){ n.x = num(cs.left) + og.x; n.y = num(cs.top) + og.y; n.w = num(cs.width); n.h = num(cs.height); } else { n.x = r.left - abr.left; n.y = r.top - abr.top; n.w = r.width; n.h = r.height; }
       n.x = A.round(n.x); n.y = A.round(n.y); n.w = A.round(Math.max(1, n.w)); n.h = A.round(Math.max(1, n.h));
       const tf = cs.transform; if(tf && tf !== 'none'){ const mt = /matrix\(([^)]+)\)/.exec(tf); if(mt){ const v = mt[1].split(',').map(parseFloat); n.rot = A.round(Math.atan2(v[1], v[0]) * 180 / Math.PI, 1); } }
-      n.visible = !el.hasAttribute('hidden'); n.locked = el.dataset.locked === 'true';
+      n.visible = !el.hasAttribute('hidden'); if(cs.display === 'none' && !el.hasAttribute('hidden')) n.hid = true; n.locked = el.dataset.locked === 'true';
       n.fill = colorOf(cs.backgroundColor); n.opacity = A.clamp(num(cs.opacity), 0, 1);
       const bw = num(cs.borderTopWidth); n.bw = cs.borderTopStyle === 'none' ? 0 : bw; n.bc = colorOf(cs.borderTopColor) || '#000000';
       const rad = cs.borderTopLeftRadius; n.br = rad.includes('%') ? 0 : A.round(num(rad)); if(type === 'circle' || rad.includes('%')) { if(type !== 'circle' && rad.includes('%') && num(rad) >= 50){ n.br = 9999; } }
@@ -2228,7 +2229,32 @@ async function parse(html, css){
       if(A.isCont(n)){ n.kids = []; Array.from(el.children).forEach(ch => { if(ch.dataset && ch.dataset.type) proc(ch, n.kids, n); }); }
     };
     Array.from(abEl.children).forEach(el => proc(el, root, null));
-    return {ab, root};
+    /* responsive overrides: @media (max-width: <breakpoint>px) rules on .e-<id> selectors */
+    try{
+      const B = A.resp.bps(); const unsupported = [];
+      const pxv = v => { const f = parseFloat(v); return isNaN(f) ? undefined : f; };
+      const visit = rules => Array.from(rules).forEach(r => {
+        if(r.type !== 4){ return; }
+        const m = /^\(\s*max-width:\s*([\d.]+)px\s*\)$/.exec(r.conditionText.trim()); const bp = m ? (+m[1] === B.tablet ? 'tablet' : +m[1] === B.mobile ? 'mobile' : '') : '';
+        if(!bp){ unsupported.push(r.conditionText); return; }
+        Array.from(r.cssRules).forEach(sr => {
+          const mm = sr.selectorText && /^\.e-([\w-]+)$/.exec(sr.selectorText.trim()); const e = mm && byId.get(mm[1]);
+          if(!e){ unsupported.push(sr.selectorText || sr.cssText.slice(0, 30)); return; }
+          const st = sr.style, o = {}, n = e.n;
+          let v;
+          if((v = pxv(st.left)) !== undefined) o.x = A.round(v + e.og.x); if((v = pxv(st.top)) !== undefined) o.y = A.round(v + e.og.y);
+          if((v = pxv(st.width)) !== undefined) o.w = A.round(v); if((v = pxv(st.height)) !== undefined) o.h = A.round(v);
+          if((v = pxv(st.fontSize)) !== undefined && A.TYPES[n.type].textual) o.fs = v;
+          if(st.padding){ const parts = st.padding.split(/\s+/); v = pxv(parts[parts.length === 1 ? 0 : 1]); if(v !== undefined) o.pad = v; }
+          if(st.opacity !== '' && !isNaN(parseFloat(st.opacity))) o.opacity = A.clamp(parseFloat(st.opacity), 0, 1);
+          if(st.display) o.hid = st.display === 'none';
+          if(Object.keys(o).length){ n.rs = n.rs || {}; n.rs[bp] = Object.assign(n.rs[bp] || {}, o); }
+        });
+      });
+      Array.from(d.styleSheets).forEach(ss => { try{ visit(ss.cssRules); }catch(e){} });
+      res_unsupported = unsupported;
+    }catch(e){}
+    return {ab, root, unsupported: res_unsupported};
   } finally { fr.remove(); }
 }
 function colorOf(c){ if(!c || c === 'transparent' || /^rgba\(\s*0,\s*0,\s*0,\s*0\s*\)$/.test(c)) return ''; const m = /^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/.exec(c); if(m) return '#' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join(''); return c; }
@@ -2245,7 +2271,7 @@ code.apply = async function(silent){
     A.sel = A.sel.filter(id => A.find(id));
     try{ A.commit(); } catch(e){ throw e; }
     A.codeStore = {html, css, base:A.sig(A.snapshot())}; syncedSig = A.codeStore.base;
-    if(ver === editVer){ dirtyCode = false; setStatus('Applied to canvas ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}), 'ok'); }
+    if(ver === editVer){ dirtyCode = false; setStatus((res.unsupported && res.unsupported.length ? 'Kept in code, not synced to canvas: ' + [...new Set(res.unsupported)].slice(0, 3).join(', ') + '. ' : '') + 'Applied to canvas ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}), 'ok'); }
     else { applyTimer = setTimeout(() => code.apply(true), 50); }   /* typed while parsing: apply again, never drop it */
     A.dirty();
     if(!silent) A.ui.toast('Code applied to the canvas');
@@ -2281,6 +2307,215 @@ $$('[data-ctab]').forEach(b => b.addEventListener('click', () => code.showTab(b.
 
 code.leave = async function(){ if(dirtyCode){ clearTimeout(applyTimer); await code.apply(true); } };
 })();
+/* Pinaxel responsive engine (Phase 7): viewport presets, breakpoint overrides, @media export.
+   Model: the canvas is absolutely positioned, so there is no reflow. Each node keeps BASE values (desktop) and sparse
+   per-breakpoint overrides in node.rs = {tablet:{x,y,w,h,fs,pad,opacity,hid}, mobile:{...}}. Cascade is desktop-first like
+   CSS max-width queries: mobile inherits tablet, tablet inherits base. While a breakpoint viewport is active the node
+   fields hold the EFFECTIVE values (so every existing tool keeps working); every commit/snapshot moves edits into the
+   active breakpoint's overrides and keeps the base untouched. */
+(function(){
+'use strict';
+const A = window.A, $ = A.$, $$ = A.$$;
+const RP = ['x', 'y', 'w', 'h', 'fs', 'pad', 'opacity'];
+const PRESETS = {desktop:{label:'Desktop', w:null, h:null}, laptop:{label:'Laptop', w:1366, h:768}, tablet:{label:'Tablet', w:768, h:1024}, mobile:{label:'Mobile', w:390, h:844}, custom:{label:'Custom'}};
+const DEF_BP = {tablet:1024, mobile:640};
+const R = A.resp = {ctx:'base', preset:'desktop', zoomMode:'fit'};
+let proj = null;   /* Map id -> {P:{prop:effective}, B:{prop:base}} while a breakpoint is projected */
+let baseAb = null;
+const bps = () => { const b = (A.state && A.state.bps) || {}; const t = +b.tablet || DEF_BP.tablet, m = +b.mobile || DEF_BP.mobile; return {tablet:Math.max(t, m + 1), mobile:Math.min(m, t - 1)}; };
+R.bps = bps;
+const chain = ctx => ctx === 'mobile' ? ['tablet', 'mobile'] : ctx === 'tablet' ? ['tablet'] : [];
+const leaves = (nodes, fn) => nodes.forEach(n => { if(n.children) leaves(n.children, fn); else { fn(n); if(n.kids) leaves(n.kids, fn); } });
+const hasProp = (n, p) => p !== 'fs' && p !== 'pad' || (p === 'fs' ? n.fs !== undefined : (n.pad !== undefined));
+const ctxFor = w => { const b = bps(); return w <= b.mobile ? 'mobile' : w <= b.tablet ? 'tablet' : 'base'; };
+R.ctxForWidth = ctxFor;
+
+function eff(n, ctx, p){ let v = n[p]; if(p === 'hid') v = !!n.hid; chain(ctx).forEach(l => { const o = n.rs && n.rs[l]; if(o && o[p] !== undefined) v = o[p]; }); return v; }
+/* Put effective values for ctx into the live nodes (state must be canonical when called). */
+function project(ctx){
+  proj = new Map(); R.ctx = ctx;
+  const ab = A.state.artboard; baseAb = {w:ab.w, h:ab.h};
+  leaves(A.state.root, n => {
+    const P = {}, B = {};
+    RP.concat('hid').forEach(p => { if(p !== 'hid' && !hasProp(n, p)) return; B[p] = p === 'hid' ? !!n.hid : n[p]; P[p] = eff(n, ctx, p); n[p] = P[p]; });
+    proj.set(n.id, {P, B});
+  });
+  const vp = A.state.vp || {}; if(vp.w) ab.w = vp.w; if(vp.h) ab.h = vp.h;
+}
+/* Move edits made while projected into overrides and restore base values. In place. */
+function settle(st){
+  if(!proj) return st;
+  const ctx = R.ctx;
+  leaves(st.root, n => {
+    const e = proj.get(n.id); if(!e) return;
+    RP.concat('hid').forEach(p => {
+      if(!(p in e.B)) return;
+      let cur = n[p]; if(p === 'hid') cur = !!cur;
+      if(cur !== e.P[p] && !(typeof cur === 'number' && isNaN(cur))){
+        n.rs = n.rs || {}; n.rs[ctx] = n.rs[ctx] || {};
+        const lower = chain(ctx).slice(0, -1); let inh = e.B[p]; lower.forEach(l => { const o = n.rs && n.rs[l]; if(o && o[p] !== undefined) inh = o[p]; });
+        if(cur === inh) delete n.rs[ctx][p]; else n.rs[ctx][p] = cur;
+      }
+      if(p === 'hid'){ if(e.B.hid) n.hid = true; else delete n.hid; } else n[p] = e.B[p];
+    });
+    if(n.rs){ Object.keys(n.rs).forEach(k => { if(!Object.keys(n.rs[k]).length) delete n.rs[k]; }); if(!Object.keys(n.rs).length) delete n.rs; }
+  });
+  const ab = st.artboard; st.vp = Object.assign({}, st.vp || {}, {w:ab.w, h:ab.h}); ab.w = baseAb.w; ab.h = baseAb.h;
+  return st;
+}
+const origSnap = A.snapshot;
+A.snapshot = function(){
+  if(!proj) return origSnap();
+  const c = JSON.parse(JSON.stringify(A.state)); settle(c); return JSON.stringify(c);
+};
+/* in-place canonicalize + reproject (used after each commit) */
+function resync(){
+  if(!proj) return; const ctx = R.ctx; const saveSel = A.sel;
+  settle(A.state); const vp = A.state.vp; project(ctx); if(vp && vp.w){ A.state.artboard.w = vp.w; A.state.artboard.h = vp.h; }
+}
+const origCommit = A.commit;
+A.commit = function(){ if(proj){ resync(); } return origCommit.apply(this, arguments); };
+const origLoad = A.loadSnap;
+A.loadSnap = function(){ proj = null; R.ctx = 'base'; origLoad.apply(this, arguments); if(R.want && R.want !== 'base'){ project(R.want); A.refresh(true); } updateBar(); };
+R.reset = function(){ proj = null; R.ctx = 'base'; R.want = 'base'; R.preset = (A.state && A.state.vp && A.state.vp.preset) || 'desktop'; R.want = 'base'; };
+/* canonical (base + overrides) copy of the state, for export, JSON and code generation */
+A.canonState = () => proj ? JSON.parse(A.snapshot()) : A.state;
+function withCanon(fn){ if(!proj) return fn(); const live = A.state; A.state = JSON.parse(A.snapshot()); try{ return fn(); } finally { A.state = live; } }
+const origExport = A.exportParts;
+A.exportParts = function(){
+  const o = arguments;
+  A.__exporting = true; let parts; try{ parts = withCanon(() => { const p = origExport.apply(A, o); p.css += mediaCSS(A.state); return p; }); } finally { A.__exporting = false; }
+  return parts;
+};
+/* ---- @media generation ---- */
+const MAP = {x:'left', y:'top', w:'width', h:'height', fs:'font-size', pad:'padding', opacity:'opacity'};
+function mediaCSS(st){
+  const b = bps(); const out = [];
+  ['tablet', 'mobile'].forEach(bp => {
+    const rules = [];
+    const walk = (nodes, path) => nodes.forEach(n => {
+      if(n.children){ walk(n.children, path.concat(n)); return; }
+      const o = n.rs && n.rs[bp]; if(o){
+        const par = A.parentBox(path); const og = A.originOf(par); const p = {};
+        if(o.x !== undefined) p.left = A.round(o.x - og.x) + 'px'; if(o.y !== undefined) p.top = A.round(o.y - og.y) + 'px';
+        if(o.w !== undefined) p.width = A.round(o.w) + 'px'; if(o.h !== undefined) p.height = A.round(o.h) + 'px';
+        if(o.fs !== undefined && A.TYPES[n.type].textual) p['font-size'] = o.fs + 'px';
+        if(o.pad !== undefined){ p.padding = n.type === 'button' ? '0 ' + o.pad + 'px' : o.pad + 'px'; }
+        if(o.opacity !== undefined) p.opacity = o.opacity;
+        if(o.hid === true) p.display = 'none'; else if(o.hid === false) p.display = A.cssProps(n, par).display || 'block';
+        if(Object.keys(p).length) rules.push(`  .${A.classOf(n)} {\n${A.cssText(p, '    ')}\n  }`);
+      }
+      if(n.kids) walk(n.kids, path.concat(n));
+    });
+    walk(st.root, []);
+    /* base-level hide (all sizes) is plain display:none rule */
+    if(rules.length) out.push(`/* Pinaxel ${bp}: max-width ${b[bp]}px */\n@media (max-width: ${b[bp]}px) {\n${rules.join('\n')}\n}`);
+  });
+  return out.length ? '\n' + out.join('\n\n') + '\n' : '';
+}
+R.mediaCSS = mediaCSS;
+/* base hide: emit display:none for nodes hidden on desktop (n.hid) */
+const origProps = A.cssProps;
+A.cssProps = function(n, par){ const p = origProps.apply(this, arguments); if(n.hid){ if(!A.__exporting) p.opacity = 0.18; else p.display = 'none'; } return p; };
+
+/* ---- viewport control ---- */
+R.setViewport = function(preset, w, h){
+  if(A.mode === 'code' && A.code && A.code.leave) return false;
+  const cur = A.state.vp || {}; const base0 = proj ? baseAb : A.state.artboard;
+  const dw = cur.dw || base0.w, dh = cur.dh || base0.h;
+  let nw, nh;
+  if(preset === 'desktop'){ nw = dw; nh = dh; }
+  else if(preset === 'custom'){ nw = Math.round(A.clamp(+w || 390, 200, 4000)); nh = Math.round(A.clamp(+h || 800, 200, 6000)); }
+  else { nw = PRESETS[preset].w; nh = PRESETS[preset].h; }
+  const ctx = ctxFor(nw);
+  if(proj){ settle(A.state); proj = null; }
+  A.state.vp = {preset, w:nw, h:nh, dw, dh};
+  R.preset = preset; R.want = ctx;
+  if(ctx === 'base'){ R.ctx = 'base'; A.state.artboard.w = nw; A.state.artboard.h = nh; baseAb = null; }
+  else { A.state.artboard.w = dw; A.state.artboard.h = dh; project(ctx); A.state.artboard.w = nw; A.state.artboard.h = nh; }
+  A.sel = A.sel.filter(id => A.find(id));
+  A.refresh(true); A.fit(); updateBar(); if(!R.loading) A.dirty(); return true;
+};
+R.onLoad = function(){ R.loading = true; try{ R.onLoad0(); } finally { R.loading = false; } };
+R.onLoad0 = function(){ proj = null; R.ctx = 'base'; const v = A.state.vp; if(v && v.preset && v.preset !== 'desktop' && v.w){ R.setViewport(v.preset, v.w, v.h); } else { R.preset = 'desktop'; updateBar(); } };
+R.zoomPct = () => Math.round(A.view.zoom * 100);
+/* ---- toolbar ---- */
+let bar;
+function buildBar(){
+  const stage = $('#stage'); if(!stage || $('#vp-bar')) return;
+  bar = document.createElement('div'); bar.id = 'vp-bar'; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Viewport and breakpoint');
+  bar.innerHTML = '<div class="vp-seg" role="group" aria-label="Viewport preset">' +
+    ['desktop', 'laptop', 'tablet', 'mobile', 'custom'].map(k => `<button class="vp-b" data-vp="${k}" aria-pressed="false" data-tip="${PRESETS[k].label}">${PRESETS[k].label}</button>`).join('') + '</div>' +
+    '<label class="vp-f">W <input id="vp-w" type="number" min="200" max="4000" aria-label="Viewport width in CSS pixels"></label><span class="vp-x">×</span><label class="vp-f">H <input id="vp-h" type="number" min="200" max="6000" aria-label="Viewport height in CSS pixels"></label>' +
+    '<button class="vp-b" id="vp-reset" data-tip="Reset to the preset size" aria-label="Reset viewport to preset">Reset</button>' +
+    '<span class="vp-info" id="vp-info" role="status"></span>';
+  stage.insertBefore(bar, stage.firstChild);
+  bar.addEventListener('click', e => { const b = e.target.closest('[data-vp]'); if(b){ R.setViewport(b.dataset.vp, +$('#vp-w').value, +$('#vp-h').value); } });
+  $('#vp-reset').onclick = () => { const p = R.preset === 'custom' ? 'desktop' : R.preset; R.setViewport(p); };
+  ['#vp-w', '#vp-h'].forEach(s => $(s).addEventListener('change', () => R.setViewport('custom', +$('#vp-w').value, +$('#vp-h').value)));
+  ['#vp-w', '#vp-h'].forEach(s => $(s).addEventListener('keydown', e => { e.stopPropagation(); if(e.key === 'Enter') e.currentTarget.blur(); }));
+  updateBar();
+}
+function updateBar(){
+  if(!bar) return; const ab = A.state.artboard; const vp = A.state.vp;
+  const pre = proj ? R.preset : (R.preset === 'custom' || R.preset === 'laptop' ? R.preset : 'desktop');
+  $$('[data-vp]', bar).forEach(b => b.setAttribute('aria-pressed', b.dataset.vp === pre));
+  const f = $('#vp-w'), g = $('#vp-h'); if(document.activeElement !== f) f.value = ab.w; if(document.activeElement !== g) g.value = ab.h;
+  const b = bps(); const label = R.ctx === 'base' ? 'Editing base (desktop) styles' : R.ctx === 'tablet' ? 'Editing tablet overrides (max-width ' + b.tablet + 'px)' : 'Editing mobile overrides (max-width ' + b.mobile + 'px, inherits tablet)';
+  $('#vp-info').textContent = 'Preview size ' + ab.w + ' × ' + ab.h + ' px · zoom ' + R.zoomPct() + '% · ' + label;
+  bar.dataset.ctx = R.ctx;
+}
+R.updateBar = updateBar;
+const origApply = A.applyView; A.applyView = function(){ origApply.apply(this, arguments); updateBar(); };
+const origRefresh = A.refresh; A.refresh = function(){ origRefresh.apply(this, arguments); updateBar(); };
+/* ---- inspector strip: shows overrides of the selection and resets them ---- */
+R.overridesOf = n => { const o = []; ['tablet', 'mobile'].forEach(bp => { const r = n.rs && n.rs[bp]; if(r) Object.keys(r).forEach(k => o.push({bp, prop:k, value:r[k]})); }); return o; };
+R.resetOverride = function(id, bp, prop){
+  const f = A.find(id); if(!f) return; const n = f.node; if(proj){ settle(A.state); const l = ctxKeep(); proj = null; project(l); }
+  const g = A.find(id).node; if(g.rs && g.rs[bp]){ if(prop) delete g.rs[bp][prop]; else delete g.rs[bp]; if(!Object.keys(g.rs[bp] || {}).length) delete g.rs[bp]; if(!Object.keys(g.rs).length) delete g.rs; }
+  if(proj){ const l = R.ctx; settle(A.state); proj = null; R.want = l; project(l); }
+  A.commit();
+};
+function ctxKeep(){ return R.ctx; }
+R.setHide = function(id, level, on){
+  /* level: base | tablet | mobile ; writes straight to canonical data via the active projection rules */
+  const f = A.find(id); if(!f) return; const n = f.node; const ctx = R.ctx;
+  if(level === 'base'){ if(proj){ const e = proj.get(id); if(e){ e.B.hid = !!on; if(ctx === 'base' || !(n.rs && ((n.rs.tablet && 'hid' in n.rs.tablet) || (n.rs.mobile && 'hid' in n.rs.mobile)))){ e.P.hid = !!on; n.hid = !!on; } } } else { if(on) n.hid = true; else delete n.hid; } }
+  else {
+    const live = proj ? (settle(A.state), true) : false; const keep = R.ctx; if(live){ proj = null; }
+    const g = A.find(id).node; g.rs = g.rs || {}; g.rs[level] = g.rs[level] || {}; if(on) g.rs[level].hid = true; else delete g.rs[level].hid;
+    if(!Object.keys(g.rs[level]).length) delete g.rs[level]; if(!Object.keys(g.rs).length) delete g.rs;
+    if(live){ project(keep); }
+  }
+  A.commit();
+};
+
+/* ---- inspector strip ---- */
+R.hideState = n => { const e = proj && proj.get(n.id); const rs = n.rs || {}; return {base: e ? !!e.B.hid : !!n.hid, tablet: !!(rs.tablet && rs.tablet.hid), mobile: !!(rs.mobile && rs.mobile.hid)}; };
+const LBL = {x:'X', y:'Y', w:'Width', h:'Height', fs:'Font size', pad:'Padding', opacity:'Opacity', hid:'Hidden'};
+function renderStrip(){
+  const host = $('#inspector'); if(!host) return; const old = $('#resp-strip'); if(old) old.remove();
+  const ids = A.sel; const ctxL = {base:'Base (desktop)', tablet:'Tablet', mobile:'Mobile'}[R.ctx];
+  const d = document.createElement('div'); d.id = 'resp-strip'; d.className = 'resp-strip'; d.dataset.ctx = R.ctx;
+  let h = '<div class="rs-h"><b>Responsive</b><span class="rs-ctx">Editing: ' + ctxL + '</span></div>';
+  h += '<div class="rs-note">' + (R.ctx === 'base' ? 'Edits change the base styles. Pick Tablet or Mobile in the viewport bar to edit overrides for that size.' : 'Edits are saved only for ' + ctxL.toLowerCase() + (R.ctx === 'mobile' ? ' (and are inherited by nothing smaller)' : ' and inherited by mobile unless mobile overrides them') + '. Base values are untouched.') + '</div>';
+  const f = ids.length === 1 ? A.find(ids[0]) : null;
+  if(f && !f.node.children){
+    const n = f.node, hs = R.hideState(n);
+    h += '<div class="rs-row"><span>Hide on</span>' + ['base', 'tablet', 'mobile'].map(k => `<button class="rs-hide" data-lv="${k}" aria-pressed="${hs[k]}">${k === 'base' ? 'Desktop' : k[0].toUpperCase() + k.slice(1)}</button>`).join('') + '</div>';
+    const ov = R.overridesOf(n);
+    if(ov.length){ h += '<div class="rs-ov">' + ov.map(o => `<button class="rs-chip" data-bp="${o.bp}" data-p="${o.prop}" aria-label="Reset ${o.bp} ${LBL[o.prop]} to inherited value" data-tip="Reset to inherited value">${o.bp} · ${LBL[o.prop]}: ${o.value} ✕</button>`).join('') + '<button class="rs-chip all" data-all="1">Reset all overrides</button></div>'; }
+    else h += '<div class="rs-note">No breakpoint overrides on this element.</div>';
+    d.innerHTML = h; host.prepend(d);
+    $$('.rs-hide', d).forEach(b => b.onclick = () => R.setHide(n.id, b.dataset.lv, b.getAttribute('aria-pressed') !== 'true'));
+    $$('.rs-chip', d).forEach(b => b.onclick = () => { if(b.dataset.all){ ['tablet', 'mobile'].forEach(bp => R.resetOverride(n.id, bp)); } else R.resetOverride(n.id, b.dataset.bp, b.dataset.p); });
+  } else { d.innerHTML = h; host.prepend(d); }
+}
+R.renderStrip = renderStrip;
+(function(){ const o = A.ui.renderInspector; A.ui.renderInspector = function(){ const r = o.apply(this, arguments); try{ renderStrip(); }catch(e){} return r; }; })();
+window.addEventListener('DOMContentLoaded', buildBar); if(document.readyState !== 'loading') buildBar();
+})();
+
 /* Pinaxel main: wiring, export/import, example project, boot */
 (function(){
 'use strict';
@@ -2322,7 +2557,7 @@ A.resetWorkspace = async function(){
 function exportHTML(){ if(!A.state.root.length){ ui.toast('The canvas is empty. Add something first.'); return; } A.download(A.slug() + '.html', A.standaloneHTML(), 'text/html'); ui.toast('Exported ' + A.slug() + '.html'); }
 function exportCSS(){ A.download('styles.css', A.exportParts().css, 'text/css'); ui.toast('Exported styles.css'); }
 function exportJSON(){
-  const data = {format:'atelier-project', version:1, project:A.state, assets:A.assets};
+  const data = {format:'atelier-project', version:1, project:A.canonState(), assets:A.assets};
   A.download(A.slug() + '.json', JSON.stringify(data), 'application/json'); ui.toast('Project JSON exported');
 }
 function exportAssets(){
@@ -2342,6 +2577,7 @@ $('#json-input').addEventListener('change', e => { const f = e.target.files[0]; 
 /* ---------- mode ---------- */
 A.setMode = async function(m){
   if(m === A.mode) return;
+  if(m === 'code' && A.resp && A.resp.ctx !== 'base') A.resp.setViewport('desktop');
   if(m === 'code'){
     A.endEdit(); A.mode = 'code'; $('#stage').hidden = true; $('#codeview').hidden = false; A.code.enter();
   } else { await A.code.leave(); A.mode = 'visual'; $('#codeview').hidden = true; $('#stage').hidden = false; A.refresh(true); setTimeout(() => A.applyView(), 0); }
@@ -2593,7 +2829,7 @@ A.checkQuota = async () => { try{ const e = await navigator.storage.estimate(); 
 
 /* ---- recovery (localStorage slot, written only when changes are not safely stored) ---- */
 const RKP = 'pinaxel.rec.', recKey = pid => RKP + A.sid + '.' + pid;
-A.writeRecovery = () => { if(!A.pid) return false; try{ localStorage.setItem(recKey(A.pid), JSON.stringify({pid:A.pid, sid:A.sid, ts:Date.now(), name:A.state.name, base:A.modified, baseRev:A.rev, state:A.state})); return true; }catch(e){ return false; } };
+A.writeRecovery = () => { if(!A.pid) return false; try{ localStorage.setItem(recKey(A.pid), JSON.stringify({pid:A.pid, sid:A.sid, ts:Date.now(), name:A.state.name, base:A.modified, baseRev:A.rev, state:A.canonState()})); return true; }catch(e){ return false; } };
 A.listRecovery = () => { const out = []; try{ for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(!k || !(k.startsWith(RKP) || k === RK)) continue; try{ const r = JSON.parse(localStorage.getItem(k)); if(r && r.pid && r.state && Array.isArray(r.state.root)){ r.key = k; r.sid = r.sid || 'legacy'; out.push(r); } }catch(e){} } }catch(e){} return out.sort((a, b) => a.ts - b.ts); };
 A.readRecovery = () => A.listRecovery().find(r => r.sid === A.sid) || null;
 A.removeRecovery = key => { try{ localStorage.removeItem(key); }catch(e){} };
@@ -2632,11 +2868,13 @@ A.readProject = async function(id){
 };
 const histKeep = new Map();
 function applyProject(id, meta, state, view, codeRec){
+  if(A.resp) A.resp.reset();
   if(A.pid && A.pid !== id){ histKeep.set(A.pid, {stack:A.hist.stack, idx:A.hist.idx}); if(histKeep.size > 5) histKeep.delete(histKeep.keys().next().value); }
   A.pid = id; A.state = state; A.created = meta.created; A.modified = meta.modified; A.sel = []; A.lastRevAt = 0; A.rev = meta.rev || 0; A.conflict = null; A.newerRev = 0; A.dismissed.delete(id); A.newerDismissed = 0;
   A.histReset(); const keep = histKeep.get(id); if(keep && keep.stack[keep.idx] === A.snapshot()){ A.hist.stack = keep.stack; A.hist.idx = keep.idx; }
   A.lastSaved = A.snapshot(); A.codeStore = null; A.lastSavedCode = '';
   if(codeRec && typeof codeRec.html === 'string' && typeof codeRec.css === 'string' && codeRec.html.length + codeRec.css.length < 3e6 && codeRec.base === A.sig(A.lastSaved)){ A.codeStore = {html:codeRec.html, css:codeRec.css, base:codeRec.base}; A.lastSavedCode = A.codeKey(); }
+  if(A.resp && A.resp.onLoad) A.resp.onLoad();
   if(A.code && A.code.reset) A.code.reset();
   A.saveError = ''; errToasted = false; clearTimeout(saveTimer); clearTimeout(retryTimer);
   setMeta(meta); try{ localStorage.setItem(CURK, id); }catch(e){}
