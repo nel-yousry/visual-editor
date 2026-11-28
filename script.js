@@ -89,8 +89,8 @@ A.newNode = function(type, o={}){
     case 'polygon': Object.assign(n,{w:160,h:150,fill:'#a78bfa',sides:5}); break;
     case 'line': Object.assign(n,{w:240,h:3,fill:'#111111',br:2}); break;
     case 'shape': Object.assign(n,{w:160,h:150,fill:'#4fd18b',clip:A.SHAPES.triangle}); break;
-    case 'frame': Object.assign(n,{pad:0,ov:'visible',w:360,h:240,fill:'#f4f4f5',bc:'#d4d4d8',bw:1,br:12}); break;
-    case 'container': Object.assign(n,{pad:0,ov:'visible',w:320,h:200,fill:'rgba(123,139,255,0.08)',bc:'#7b8bff',bw:1,br:8}); break;
+    case 'frame': Object.assign(n,{kids:[],pad:0,ov:'visible',w:360,h:240,fill:'#f4f4f5',bc:'#d4d4d8',bw:1,br:12}); break;
+    case 'container': Object.assign(n,{kids:[],pad:0,ov:'visible',w:320,h:200,fill:'rgba(123,139,255,0.08)',bc:'#7b8bff',bw:1,br:8}); break;
     case 'image': Object.assign(n,{w:320,h:220,src:'',fit:'cover',px:50,py:50,alt:'',ar:true}); break;
     case 'html': Object.assign(n,{w:260,h:120,html:'<div style="padding:16px;font-family:sans-serif">Custom <b>HTML</b> block</div>'}); break;
   }
@@ -110,13 +110,46 @@ A.walk = function(nodes, fn, parent=null, path=[]){
   for(let i=0;i<nodes.length;i++){
     const n = nodes[i];
     if(fn(n, nodes, i, parent, path) === false) return false;
-    if(n.children && A.walk(n.children, fn, n, path.concat(n)) === false) return false;
+    const kk = n.children || n.kids; if(kk && A.walk(kk, fn, n, path.concat(n)) === false) return false;
   }
 };
 A.find = function(id){
   let r = null;
   A.walk(A.state.root, (n, arr, i, parent, path) => { if(n.id === id){ r = {node:n, arr, i, parent, path}; return false; } });
   return r;
+};
+/* Frames and containers own their children in n.kids (groups use n.children). Coordinates of every node stay in artboard space;
+   canvas DOM and export nest kids inside the frame and convert to frame-relative CSS at render time. */
+A.isCont = n => !!n && (n.type === 'frame' || n.type === 'container');
+A.kidArr = n => n.children || n.kids || null;
+A.canUngroup = n => !!n.children || (A.isCont(n) && !!n.kids && n.kids.length > 0);
+A.subtree = function(n, out=[]){ if(n.children) n.children.forEach(c => A.subtree(c, out)); else { out.push(n); if(n.kids) n.kids.forEach(c => A.subtree(c, out)); } return out; };
+A.hasKidsIn = tops => tops.some(t => A.subtree(t).some(x => x.kids && x.kids.length));
+A.parentBox = path => { for(let i = path.length - 1; i >= 0; i--) if(A.isCont(path[i])) return path[i]; return null; };
+A.originOf = P => P ? {x:P.x + (P.bw > 0 && P.bs !== 'none' ? P.bw : 0), y:P.y + (P.bw > 0 && P.bs !== 'none' ? P.bw : 0)} : {x:0, y:0};
+A.dropTarget = function(cx, cy, excl){
+  let hit = null;
+  A.walk(A.state.root, (n, arr, i, parent, path) => {
+    if(excl && (excl.has(n.id) || path.some(p => excl.has(p.id)))) return;
+    if(!A.isCont(n) || n.visible === false || n.rot || path.some(p => p.visible === false || p.locked) || n.locked) return;
+    if(cx >= n.x && cx <= n.x + n.w && cy >= n.y && cy <= n.y + n.h) hit = n;
+  });
+  return hit;
+};
+A.reparentMoved = function(tops){
+  let changed = false;
+  tops.forEach(t => {
+    const f = A.find(t.id); if(!f || A.effLocked(f)) return;
+    if(f.parent && !A.isCont(f.parent)) return; /* inside a group: keep */
+    const ex = new Set(A.subtree(t).map(x => x.id)); ex.add(t.id);
+    const bb = A.bbox([t]); if(!bb) return; const cx = bb.x + bb.w / 2, cy = bb.y + bb.h / 2;
+    const target = A.dropTarget(cx, cy, ex); const cur = f.parent && A.isCont(f.parent) ? f.parent : null;
+    if((target || null) === cur) return;
+    f.arr.splice(f.i, 1);
+    if(target){ target.kids.push(t); } else { const pf = A.find(cur.id); pf.arr.splice(pf.i + 1, 0, t); }
+    changed = true;
+  });
+  return changed;
 };
 A.leaves = function(n, out=[]){ if(n.children) n.children.forEach(c => A.leaves(c, out)); else out.push(n); return out; };
 A.allLeaves = () => A.leaves({children:A.state.root});
@@ -147,7 +180,7 @@ A.cloneNode = function(n, fresh=true){
   if(fresh) A.walk([c], x => { x.id = A.uid(); });
   return c;
 };
-A.translate = function(n, dx, dy){ A.leaves(n).forEach(l => { l.x += dx; l.y += dy; }); };
+A.translate = function(n, dx, dy){ A.subtree(n).forEach(l => { l.x += dx; l.y += dy; }); };
 A.uniqueName = function(base){
   const names = new Set(); A.walk(A.state.root, n => names.add(n.name));
   if(!names.has(base)) return base;
@@ -203,9 +236,14 @@ A.srcThumb = function(src){ if(src && src.startsWith('asset:')){ const a = A.ass
 A.imgSizeStrict = src => new Promise(res => { const i = new Image(); i.onload = () => res({w:i.naturalWidth || 300, h:i.naturalHeight || 200}); i.onerror = () => res(null); i.src = src; });
 A.MAXBYTES = 10 * 1024 * 1024;
 A.insertAsset = function(a, at){
-  const k = Math.min(1, 420 / a.w, 420 / a.h); const w = Math.max(8, Math.round(a.w * k)), h = Math.max(8, Math.round(a.h * k));
-  const c = at || A.centerOfView(); const base = a.name.replace(/\.[^.]+$/, '');
-  const n = A.addNode('image', Math.round(c.x - w/2), Math.round(c.y - h/2), w, h, {src:'asset:' + a.id, name:base, ar:true});
+  const c = at || A.insertCenter(); const base = a.name.replace(/\.[^.]+$/, ''); const ab = A.state.artboard;
+  const host = A.dropTarget(c.x, c.y, null); /* a frame under the insert point becomes the parent */
+  let k = Math.min(1, 420 / a.w, 420 / a.h); const big = Math.max(a.w, a.h) * k; if(big < 64) k *= 64 / big; /* never insert a speck, never a giant */
+  if(host) k = Math.min(k, host.w * 0.9 / a.w, host.h * 0.9 / a.h);
+  const w = Math.max(8, Math.round(a.w * k)), h = Math.max(8, Math.round(a.h * k));
+  let x = Math.round(c.x - w/2), y = Math.round(c.y - h/2);
+  if(!at){ const b = host || {x:0, y:0, w:ab.w, h:ab.h}; x = Math.round(A.clamp(x, b.x, Math.max(b.x, b.x + b.w - w))); y = Math.round(A.clamp(y, b.y, Math.max(b.y, b.y + b.h - h))); } /* keep it inside the artboard / frame when placed by button or double-click */
+  const n = A.addNode('image', x, y, w, h, {src:'asset:' + a.id, name:base, ar:true});
   A.markUsed(a.id); A.commit(); return n;
 };
 A.deleteAssets = async function(ids){
@@ -340,14 +378,15 @@ A.normalizeState = function(p){
     const d = A.newNode(A.TYPES[n.type] ? n.type : 'rect');
     Object.keys(d).forEach(k => { if(n[k] === undefined) n[k] = d[k]; });
     n.sh = Object.assign({x:0,y:0,b:0,c:'rgba(0,0,0,0.35)'}, n.sh||{});
+    if(A.isCont(n)){ n.kids = Array.isArray(n.kids) ? n.kids : []; fix(n.kids); }
   });
   fix(st.root); return st;
 };
 
 /* ---------- CSS generation (single source for canvas + export) ---------- */
-A.cssProps = function(n){
-  const p = {};
-  p['position'] = 'absolute'; p['left'] = A.round(n.x) + 'px'; p['top'] = A.round(n.y) + 'px';
+A.cssProps = function(n, par){
+  const p = {}; const og = A.originOf(par);
+  p['position'] = 'absolute'; p['left'] = A.round(n.x - og.x) + 'px'; p['top'] = A.round(n.y - og.y) + 'px';
   p['width'] = A.round(n.w) + 'px'; p['height'] = A.round(n.h) + 'px';
   if(n.rot) p['transform'] = 'rotate(' + A.round(n.rot) + 'deg)';
   if(n.fill) p['background'] = n.fill;
@@ -381,10 +420,12 @@ A.exportParts = function(opts={}){
   const st = A.state, ab = st.artboard;
   let html = '', css = '';
   const lines = [];
+  const stack = [];
   A.walk(st.root, (n, arr, i, parent, path) => {
     if(n.children) return;
+    const pids = new Set(path.map(p => p.id)); while(stack.length && !pids.has(stack[stack.length - 1].id)){ lines.push('    </' + stack.pop().tag + '>'); }
     const T = A.TYPES[n.type], cls = 'el ' + A.classOf(n);
-    const groups = path.map(g => g.id + ':' + encodeURIComponent(g.name)).join('|');
+    const groups = path.filter(g => g.children).map(g => g.id + ':' + encodeURIComponent(g.name)).join('|');
     let attrs = ` class="${cls}" data-type="${n.type}" data-id="${n.id}" data-name="${A.escAttr(n.name)}"`;
     if(n.locked || path.some(p => p.locked)) attrs += ' data-locked="true"';
     if(groups) attrs += ` data-groups="${A.escAttr(groups)}"`;
@@ -400,11 +441,13 @@ A.exportParts = function(opts={}){
     if(n.type === 'button'){ if(n.href){ const h = A.safeHref(n.href); attrs += ` href="${A.escAttr(h || '#')}"`; if(/^https?:/i.test(h||'')) attrs += ' rel="noopener"'; } else attrs += ' type="button"'; if(n.hfill) attrs += ` data-hfill="${A.escAttr(n.hfill)}"`; if(n.hcolor) attrs += ` data-hcolor="${A.escAttr(n.hcolor)}"`; }
     if(n.type === 'polygon') attrs += ` data-sides="${n.sides}"`;
     if(T.textual && n.ts && n.ts !== 'custom') attrs += ` data-ts="${n.ts}"`;
+    if(A.isCont(n)){ lines.push(`    <${tag}${attrs}>`); stack.push({id:n.id, tag}); return; }
     lines.push(`    <${tag}${attrs}>${inner}</${tag}>`);
   });
+  while(stack.length) lines.push('    </' + stack.pop().tag + '>');
   html = `  <div class="artboard" id="artboard" data-name="${A.escAttr(ab.name||'Artboard')}">\n${lines.join('\n')}\n  </div>`;
   const rules = [];
-  A.walk(st.root, n => { if(n.children) return; rules.push(`.${A.classOf(n)} {\n${A.cssText(A.cssProps(n))}\n}`);
+  A.walk(st.root, (n, arr, i, parent, path) => { if(n.children) return; rules.push(`.${A.classOf(n)} {\n${A.cssText(A.cssProps(n, A.parentBox(path)))}\n}`);
     if(n.type === 'button' && (n.hfill || n.hcolor)){ const hp = {}; if(n.hfill) hp.background = n.hfill; if(n.hcolor) hp.color = n.hcolor; rules.push(`.${A.classOf(n)}:hover {\n${A.cssText(hp)}\n}`); } });
   css = `*, *::before, *::after { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  min-height: 100vh;\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  background: ${ab.bg};\n}\n\n.artboard {\n  position: relative;\n  flex: none;\n  width: ${ab.w}px;\n  height: ${ab.h}px;\n  background: ${ab.bg};\n  overflow: hidden;\n}\n\n.el {\n  margin: 0;\n}\n\n.el[hidden] {\n  display: none !important;\n}\n\n` + rules.join('\n\n') + '\n';
   return {html, css};
@@ -511,7 +554,7 @@ function makeDom(n){
   return d;
 }
 function applyDom(d, n, f){
-  const props = A.cssProps(n);
+  const props = A.cssProps(n, A.parentBox(f.path));
   if(n.type === 'button'){ /* canvas uses div; keep button look */ }
   let css = A.cssText(props, '');
   css = Object.keys(props).map(k => k + ':' + props[k]).join(';');
@@ -535,19 +578,23 @@ A.renderCanvas = function(){ A.ensureFonts();
   $('#stage').style.background = A.state.canvasBg || '';
   const gs = A.settings.gridSize;
   const g = $('#grid-overlay'); g.classList.toggle('on', A.settings.grid); g.style.backgroundSize = gs + 'px ' + gs + 'px';
-  const seen = new Set(); let idx = 0;
-  A.walk(A.state.root, (n, arr, i, parent, path) => {
-    if(n.children) return;
-    seen.add(n.id);
-    let d = domMap.get(n.id);
-    if(!d){ d = makeDom(n); domMap.set(n.id, d); }
-    if(d.dataset.type !== n.type){ const nd = makeDom(n); d.replaceWith(nd); d = nd; domMap.set(n.id, d); }
-    d.dataset.type = n.type;
-    applyDom(d, n, {node:n, path});
-    const ref = artboard.children[idx + 1]; // +1 for grid overlay (first child)
-    if(ref !== d) artboard.insertBefore(d, ref || null);
-    idx++;
-  });
+  const seen = new Set();
+  const level = (nodes, path, parentDom, start) => { let idx = start;
+    nodes.forEach(n => {
+      if(n.children){ idx = level(n.children, path.concat(n), parentDom, idx); return; }
+      seen.add(n.id);
+      let d = domMap.get(n.id);
+      if(!d){ d = makeDom(n); domMap.set(n.id, d); }
+      if(d.dataset.type !== n.type){ const nd = makeDom(n); while(d.firstChild) nd.appendChild(d.firstChild); d.replaceWith(nd); d = nd; domMap.set(n.id, d); }
+      d.dataset.type = n.type;
+      applyDom(d, n, {node:n, path});
+      const ref = parentDom.children[idx];
+      if(ref !== d) parentDom.insertBefore(d, ref || null);
+      idx++;
+      if(n.kids) level(n.kids, path.concat(n), d, 0);
+    });
+    return idx; };
+  level(A.state.root, [], artboard, 1); /* artboard child 0 is the grid overlay */
   domMap.forEach((d, id) => { if(!seen.has(id)){ d.remove(); domMap.delete(id); } });
   $('#empty-hint').classList.toggle('on', seen.size === 0);
 };
@@ -611,7 +658,7 @@ A.select = function(ids, additive){
   else A.sel = ids;
   A.renderOverlay(); A.ui.renderLayers(); A.ui.renderInspector(); A.ui.renderToolbar(); A.ui.renderFloat();
 };
-A.outerGroup = function(id){ const f = A.find(id); if(!f) return id; return f.path.length ? f.path[0].id : id; };
+A.outerGroup = function(id){ const f = A.find(id); if(!f) return id; let top = id; for(let i = f.path.length - 1; i >= 0; i--){ if(f.path[i].children) top = f.path[i].id; else break; } return top; };
 
 /* ---------- tools ---------- */
 const CREATE = ['text','heading','paragraph','image','shape','rect','circle','ellipse','polygon','line','button','frame','container','html'];
@@ -627,7 +674,7 @@ A.addNode = function(type, x, y, w, h, extra){
   const n = A.newNode(type, extra || {});
   if(w && h){ n.w = Math.max(4, w); n.h = Math.max(4, h); if(type === 'line') n.h = n.h < 8 ? Math.max(n.h, 3) : 3; }
   n.x = x; n.y = y; n.name = extra && extra.name ? A.uniqueName(n.name) : A.numName(n.name);
-  A.state.root.push(n); A.sel = [n.id]; return n;
+  const host = A.dropTarget(n.x + n.w / 2, n.y + n.h / 2, null); (host ? host.kids : A.state.root).push(n); A.sel = [n.id]; return n;
 };
 A.createAt = async function(type, x, y, w, h){
   if(type === 'image'){ A.ui.pickImage(async src => { const sz = await sizeOfSrc(src); const k = Math.min(1, 420 / sz.w); const n = A.addNode('image', x, y, w || sz.w*k, h || sz.h*k, {src}); if(w && h) n.ar = false; A.setTool('select'); A.commit(); }); A.setTool('select'); return; }
@@ -637,6 +684,7 @@ A.createAt = async function(type, x, y, w, h){
 };
 async function sizeOfSrc(src){ const s = A.resolveSrc(src); return s ? await A.imgSize(s) : {w:320, h:220}; }
 A.sizeOfSrc = sizeOfSrc;
+A.insertCenter = function(){ const s = A.topSel(); if(s.length === 1 && A.isCont(s[0]) && s[0].visible !== false && !s[0].locked && !s[0].rot) return {x:s[0].x + s[0].w / 2, y:s[0].y + s[0].h / 2}; return A.centerOfView(); };
 A.centerOfView = function(){ const r = viewport.getBoundingClientRect(); return A.toWorld(r.left + r.width/2, r.top + r.height/2); };
 
 /* ---------- smart guides and snapping ---------- */
@@ -714,9 +762,9 @@ function capture(e){ try{ viewport.setPointerCapture(e.pointerId); }catch(_){} }
 function startMove(e){
   const tops = A.topSel(); if(!tops.length) return;
   const p = A.toWorld(e.clientX, e.clientY);
-  const orig = new Map(); tops.forEach(t => A.leaves(t).forEach(l => { if(!isLockedNode(l)) orig.set(l.id, {x:l.x, y:l.y, l}); }));
+  const orig = new Map(); tops.forEach(t => A.subtree(t).forEach(l => { if(!isLockedNode(l)) orig.set(l.id, {x:l.x, y:l.y, l}); }));
   if(!orig.size) return;
-  const mv = tops.filter(t => A.leaves(t).some(l => orig.has(l.id)));
+  const mv = tops.filter(t => A.subtree(t).some(l => orig.has(l.id)));
   gesture = {kind:'move', start:p, orig, bb:A.bbox(mv), tg:snapTargets(new Set(orig.keys())), moved:false, cx:e.clientX, cy:e.clientY}; capture(e);
 }
 function startHandle(e, h){
@@ -724,6 +772,8 @@ function startHandle(e, h){
   const p = A.toWorld(e.clientX, e.clientY);
   const single = leaves.length === 1 && tops.length === 1 && !tops[0].children;
   const free = leaves.filter(l => !isLockedNode(l)); if(!free.length) return;
+  const sub = []; tops.forEach(t => A.subtree(t).forEach(x => { if(!isLockedNode(x)) sub.push(x); }));
+  if(h === 'rot' && A.hasKidsIn(tops)){ A.ui.toast('Frames that contain layers cannot be rotated yet'); e.preventDefault(); return; }
   if(h === 'rot'){
     if(single){ const n = leaves[0]; gesture = {kind:'rot', n, cx:n.x + n.w/2, cy:n.y + n.h/2, moved:false}; }
     else {
@@ -735,9 +785,9 @@ function startHandle(e, h){
   }
   if(single){
     const n = leaves[0];
-    gesture = {kind:'resize1', h, n, start:p, o:{x:n.x,y:n.y,w:n.w,h:n.h}, tg:snapTargets(new Set([n.id])), moved:false};
+    gesture = {kind:'resize1', h, n, start:p, o:{x:n.x,y:n.y,w:n.w,h:n.h}, tg:snapTargets(new Set([n.id].concat(A.subtree(n).map(x => x.id)))), moved:false, kids:A.subtree(n).slice(1).map(l => ({l, x:l.x, y:l.y}))};
   } else {
-    const bb = A.bbox(tops); const orig = new Map(); free.forEach(l => orig.set(l.id, {x:l.x,y:l.y,w:l.w,h:l.h,l}));
+    const bb = A.bbox(tops); const orig = new Map(); sub.forEach(l => orig.set(l.id, {x:l.x,y:l.y,w:l.w,h:l.h,l}));
     gesture = {kind:'resizeN', h, bb, start:p, orig, tg:snapTargets(new Set(orig.keys())), moved:false};
   }
   capture(e); e.preventDefault();
@@ -835,6 +885,7 @@ viewport.addEventListener('pointermove', e => {
     const ocx = o.x + o.w / 2, ocy = o.y + o.h / 2;
     const ncx = ocx + lcx * c - lcy * s, ncy = ocy + lcx * s + lcy * c;
     n.w = A.round(w); n.h = A.round(h); n.x = A.round(ncx - w / 2); n.y = A.round(ncy - h / 2);
+    if(g.kids && g.kids.length){ const kx = n.x - o.x, ky = n.y - o.y; g.kids.forEach(k => { k.l.x = A.round(k.x + kx); k.l.y = A.round(k.y + ky); }); }
     A.guides = gOn && !n.rot ? makeGuides({x:n.x, y:n.y, w:n.w, h:n.h}, g.tg) : null;
     g.moved = true; A.live(); return;
   }
@@ -863,7 +914,7 @@ function endGesture(e){
   const g = gesture; if(!g) return;
   if(g.kind === 'pinch'){ if(ptrs.size < 2){ gesture = null; } return; }
   gesture = null; viewport.classList.remove('panning'); A.guides = null; A.rotTag = null;
-  if(g.kind === 'move' || g.kind === 'rot' || g.kind === 'rotN' || g.kind === 'resize1' || g.kind === 'resizeN'){ if(g.moved) A.commit(); else A.renderOverlay(); return; }
+  if(g.kind === 'move' || g.kind === 'rot' || g.kind === 'rotN' || g.kind === 'resize1' || g.kind === 'resizeN'){ if(g.moved){ if(g.kind === 'move') A.reparentMoved(A.topSel()); A.commit(); } else A.renderOverlay(); return; }
   if(g.kind === 'marquee'){ $('#marquee').hidden = true; A.renderOverlay(); return; }
   if(g.kind === 'draw'){
     const r = g.rect; A.drawGhost = null;
@@ -950,8 +1001,10 @@ A.deleteSel = function(){
   const tops = all.filter(t => !isLockedNode(t));
   if(!tops.length){ A.ui.toast('Locked layers cannot be deleted. Unlock them first.', true); return; }
   if(tops.length < all.length) A.ui.toast('Skipped ' + (all.length - tops.length) + ' locked layer(s)');
+  const inside = tops.reduce((c, t) => c + A.subtree(t).filter(x => x !== t && x.type !== 'group').length, 0), hadCont = tops.some(t => A.subtree(t).some(x => A.isCont(x) && x.kids.length));
   tops.forEach(t => { const f = A.find(t.id); if(f) f.arr.splice(f.i, 1); });
   A.sel = A.sel.filter(id => A.find(id)); A.commit();
+  if(hadCont) A.ui.toast('Deleted a frame together with ' + inside + ' layer' + (inside === 1 ? '' : 's') + ' inside it. Undo (Ctrl+Z) restores them; Ungroup releases a frame\'s contents instead.');
 };
 A.selectAll = function(){ A.select(A.state.root.map(n => n.id)); };
 A.group = function(){
@@ -971,9 +1024,9 @@ A.group = function(){
 };
 function flatIndex(n){ let k = 0, r = 0; A.walk(A.state.root, x => { if(x.id === n.id) r = k; k++; }); return r; }
 A.ungroup = function(){
-  const tops = A.topSel().filter(n => n.children); if(!tops.length){ A.ui.toast('Select a group to ungroup'); return; }
+  const tops = A.topSel().filter(A.canUngroup); if(!tops.length){ A.ui.toast('Select a group or a frame with layers to ungroup'); return; }
   const ids = [];
-  tops.forEach(g => { const f = A.find(g.id); f.arr.splice(f.i, 1, ...g.children); g.children.forEach(c => ids.push(c.id)); });
+  tops.forEach(g => { const f = A.find(g.id); const ks = A.kidArr(g); f.arr.splice(f.i, 1, ...ks); ks.forEach(c => ids.push(c.id)); });
   A.sel = ids; A.commit();
 };
 A.order = function(mode){
@@ -996,7 +1049,7 @@ A.moveNodes = function(ids, targetId, pos){
   if(!nodes.length) return; nodes.sort((a, b) => flatIndex(a) - flatIndex(b));
   nodes.forEach(n => { const f = A.find(n.id); f.arr.splice(f.i, 1); });
   const t = A.find(targetId);
-  if(pos === 'inside' && t.node.children) t.node.children.push(...nodes);
+  if(pos === 'inside' && A.kidArr(t.node)) A.kidArr(t.node).push(...nodes);
   else if(pos === 'above') t.arr.splice(t.i + 1, 0, ...nodes);
   else t.arr.splice(t.i, 0, ...nodes);
   A.commit();
@@ -1032,10 +1085,10 @@ A.distribute = function(axis){
 };
 A.moveNode = function(id, targetId, pos){
   const f = A.find(id), t = A.find(targetId); if(!f || !t || id === targetId) return;
-  if(f.node.children && (A.find(targetId).path.some(p => p.id === id))) return;
+  if(A.find(targetId).path.some(p => p.id === id)) return;
   f.arr.splice(f.i, 1);
   const t2 = A.find(targetId);
-  if(pos === 'inside' && t2.node.children){ t2.node.children.push(f.node); }
+  if(pos === 'inside' && A.kidArr(t2.node)){ A.kidArr(t2.node).push(f.node); }
   else if(pos === 'above'){ t2.arr.splice(t2.i + 1, 0, f.node); }
   else { t2.arr.splice(t2.i, 0, f.node); }
   A.commit();
@@ -1185,7 +1238,7 @@ ui.contextMenu = function(x, y, onEl, opts){
   if(has){
     items.push({sep:true});
     items.push({label:'Group', icon:'group', kbd:'Ctrl+G', disabled:sel.length < 2, run:A.group});
-    items.push({label:'Ungroup', icon:'ungroup', kbd:'Ctrl+Shift+G', disabled:!sel.some(n => n.children), run:A.ungroup});
+    items.push({label:'Ungroup', icon:'ungroup', kbd:'Ctrl+Shift+G', disabled:!sel.some(A.canUngroup), run:A.ungroup});
     items.push({sep:true});
     items.push({label:'Bring forward', icon:'front', kbd:'Ctrl+]', run:() => A.order('fwd')});
     items.push({label:'Send backward', icon:'back', kbd:'Ctrl+[', run:() => A.order('bwd')});
@@ -1298,7 +1351,7 @@ ui.renderInsert = function(){
     const b = document.createElement('button'); b.className = 'ins'; b.draggable = true; b.dataset.type = t; b.setAttribute('aria-label', 'Add ' + A.TYPES[t].label);
     b.innerHTML = ic(A.TYPES[t].icon) + A.TYPES[t].label;
     b.addEventListener('dragstart', e => { e.dataTransfer.setData('application/x-atelier-type', t); e.dataTransfer.effectAllowed = 'copy'; });
-    b.onclick = () => { const c = A.centerOfView(); if(t === 'image'){ A.createAt('image', c.x - 160, c.y - 110); return; }
+    b.onclick = () => { const c = A.insertCenter(); if(t === 'image'){ A.createAt('image', c.x - 160, c.y - 110); return; }
       const n = A.newNode(t); const ab = A.state.artboard; const cx = A.clamp(c.x, 0, ab.w), cy = A.clamp(c.y, 0, ab.h);
       A.addNode(t, Math.round(cx - n.w/2), Math.round(cy - n.h/2)); A.commit();
       if(A.TYPES[t].textual) setTimeout(() => A.editText(A.sel[0]), 30); };
@@ -1308,7 +1361,7 @@ ui.renderInsert = function(){
   A.PRESETS.forEach((p, i) => {
     const b = document.createElement('button'); b.className = 'ins preset'; b.dataset.preset = p.id; b.setAttribute('aria-label', 'Add preset ' + p.label);
     b.innerHTML = ic(A.TYPES[p.type].icon) + p.label;
-    b.onclick = () => { const c = A.centerOfView(); const n = A.addNode(p.type, 0, 0, null, null, JSON.parse(JSON.stringify(p.o)));
+    b.onclick = () => { const c = A.insertCenter(); const n = A.addNode(p.type, 0, 0, null, null, JSON.parse(JSON.stringify(p.o)));
       const ab = A.state.artboard; n.x = Math.round(A.clamp(c.x - n.w/2, 0, Math.max(0, ab.w - n.w))); n.y = Math.round(A.clamp(c.y - n.h/2, 0, Math.max(0, ab.h - n.h))); n.name = A.uniqueName(p.label); A.sel = [n.id]; A.commit(); };
     g.appendChild(b);
   });
@@ -1379,7 +1432,10 @@ ui.renderAssets = function(){
 };
 function renderPreview(use){
   const u = A.assetUI, host = $('#asset-preview'); if(!host) return; const a = u.sel && A.assetById(u.sel);
-  if(!a || a.hidden){ host.hidden = true; host.innerHTML = ''; return; }
+  if(!a || a.hidden){
+    if(!A.visibleAssets().length){ host.hidden = true; host.innerHTML = ''; return; }
+    host.hidden = false; host.innerHTML = '<div class="pv-meta"><b>No asset selected</b><span>Click an asset to select it. Double-click it, or press Insert, to add it to the canvas. Nothing is added by a single click.</span></div><div class="pv-act"><button class="btn primary sm" data-p="ins" disabled aria-disabled="true" data-tip="Select an asset first">Insert</button></div>'; return;
+  }
   const n = (use || A.usageMap()).get(a.id) || 0; const t = A.selLeaves(); const one = t.length === 1 && t[0].type === 'image' && !A.effLocked(A.find(t[0].id)) ? t[0] : null;
   host.hidden = false;
   host.innerHTML = `<div class="pv-img"><img alt="" src="${A.escAttr(a.src)}"></div><div class="pv-meta"><b title="${A.escAttr(a.name)}">${A.esc(a.name)}</b><span>${A.assetExt(a).toUpperCase()} · ${a.w}×${a.h}${assetBytes(a) ? ' · ' + fmtBytes(assetBytes(a)) : ''}</span><span>${n ? 'Used ' + n + (n === 1 ? ' time' : ' times') + ' on the canvas' : 'Not used on the canvas'}${a.volatile ? ' · session only' : ''}</span></div>
@@ -1429,7 +1485,7 @@ ui.bindAssetTools = bindAssetTools;
 let dragId = null, expanded = new Set();
 ui.renderLayerActions = function(){
   const bar = $('#layer-actions'); const sel = A.topSel();
-  const defs = [['group','Group','group',A.group,sel.length < 2],['ungroup','Ungroup','ungroup',A.ungroup,!sel.some(n => n.children)],['duplicate','Duplicate','duplicate',A.duplicate,!sel.length],['trash','Delete','trash',A.deleteSel,!sel.length],
+  const defs = [['group','Group','group',A.group,sel.length < 2],['ungroup','Ungroup','ungroup',A.ungroup,!sel.some(A.canUngroup)],['duplicate','Duplicate','duplicate',A.duplicate,!sel.length],['trash','Delete','trash',A.deleteSel,!sel.length],
     ['lock','Lock / unlock selected','lock',A.toggleLock,!sel.length,1],['eye-off','Hide / show selected','eye-off',A.toggleHide,!sel.length,1],['eye','Show all layers','eye',() => A.setAllVisible(true),!A.state.root.length,1],['grid','Hide all layers','eye-off',() => A.setAllVisible(false),!A.state.root.length,1]];
   bar.innerHTML = ''; defs.forEach(d => { const b = document.createElement('button'); b.className = 'btn sm' + (d[0] === 'trash' ? ' danger' : '') + (d[5] ? ' icon-only' : ''); b.setAttribute('data-tip', d[1]); b.setAttribute('aria-label', d[1]); b.dataset.act = d[1]; b.innerHTML = ic(d[2]) + (d[5] ? (d[1] === 'Hide all layers' ? '<span class="mini">all</span>' : d[1] === 'Show all layers' ? '<span class="mini">all</span>' : '') : d[1]); b.disabled = d[4]; b.onclick = d[3]; bar.appendChild(b); });
 };
@@ -1442,11 +1498,11 @@ ui.renderLayers = function(){
   const draw = (nodes, depth) => {
     for(let i = nodes.length - 1; i >= 0; i--){
       const n = nodes[i]; const row = document.createElement('div');
-      const isG = !!n.children, open = expanded.has(n.id);
+      const kidsA = A.kidArr(n), isG = !!kidsA && (!!n.children || kidsA.length > 0), canIn = !!kidsA, open = expanded.has(n.id);
       row.className = 'layer' + (selSet.has(n.id) ? ' selected' : '') + (n.visible === false ? ' hidden-l' : '');
       row.style.paddingLeft = (depth * 14 + 2) + 'px'; row.dataset.id = n.id; row.draggable = true; row.setAttribute('role', 'treeitem'); row.setAttribute('aria-selected', selSet.has(n.id)); row.setAttribute('aria-label', n.name);
       row.tabIndex = 0;
-      row.innerHTML = `<span class="grip">${ic('grip')}</span><button class="twist ${isG ? (open ? 'open' : '') : 'none'}" aria-label="${open ? 'Collapse' : 'Expand'} group" tabindex="-1">${ic('chevron')}</button>${n.type === 'image' && A.srcThumb(n.src) ? `<img class="ti thumb" alt="" loading="lazy" decoding="async" src="${A.escAttr(A.srcThumb(n.src))}">` : ic(A.TYPES[n.type].icon, 'ti')}<span class="nm">${A.esc(n.name)}</span>
+      row.innerHTML = `<span class="grip">${ic('grip')}</span><button class="twist ${isG ? (open ? 'open' : '') : 'none'}" aria-label="${open ? 'Collapse' : 'Expand'} ${n.children ? 'group' : 'frame'}" tabindex="-1">${ic('chevron')}</button>${n.type === 'image' && A.srcThumb(n.src) ? `<img class="ti thumb" alt="" loading="lazy" decoding="async" src="${A.escAttr(A.srcThumb(n.src))}">` : ic(A.TYPES[n.type].icon, 'ti')}<span class="nm">${A.esc(n.name)}</span>
        <button class="la act" data-a="dup" data-tip="Duplicate" aria-label="Duplicate layer">${ic('duplicate')}</button><button class="la act" data-a="del" data-tip="Delete" aria-label="Delete layer">${ic('trash')}</button>
        <button class="la ${n.locked ? 'on' : 'act'}" data-a="lock" data-tip="${n.locked ? 'Unlock' : 'Lock'}" aria-label="${n.locked ? 'Unlock' : 'Lock'} layer" aria-pressed="${!!n.locked}">${ic(n.locked ? 'lock' : 'unlock')}</button>
        <button class="la ${n.visible === false ? 'on' : ''}" data-a="vis" data-tip="${n.visible === false ? 'Show' : 'Hide'}" aria-label="${n.visible === false ? 'Show' : 'Hide'} layer" aria-pressed="${n.visible === false}">${ic(n.visible === false ? 'eye-off' : 'eye')}</button>`;
@@ -1467,12 +1523,12 @@ ui.renderLayers = function(){
       row.addEventListener('dragstart', e => { dragId = n.id; row.classList.add('dragging'); e.dataTransfer.setData('text/plain', n.id); e.dataTransfer.effectAllowed = 'move'; });
       row.addEventListener('dragend', () => { dragId = null; $$('.layer').forEach(r => r.classList.remove('dragging', 'drop-above', 'drop-below', 'drop-inside')); });
       row.addEventListener('dragover', e => { if(!dragId || dragId === n.id) return; const f = A.find(n.id); if(f && f.path.some(p => p.id === dragId)) return; e.preventDefault();
-        const r = row.getBoundingClientRect(), y = (e.clientY - r.top) / r.height; const z = isG && y > .28 && y < .72 ? 'inside' : y < .5 ? 'above' : 'below';
+        const r = row.getBoundingClientRect(), y = (e.clientY - r.top) / r.height; const z = canIn && y > .28 && y < .72 ? 'inside' : y < .5 ? 'above' : 'below';
         row.classList.remove('drop-above', 'drop-below', 'drop-inside'); row.classList.add('drop-' + z); row.dataset.z = z; });
       row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below', 'drop-inside'));
       row.addEventListener('drop', e => { e.preventDefault(); const z = row.dataset.z; row.classList.remove('drop-above', 'drop-below', 'drop-inside'); if(dragId && z){ if(z === 'inside') expanded.add(n.id); const ids = A.sel.includes(dragId) && A.sel.length > 1 ? A.sel.slice() : [dragId]; A.moveNodes(ids, n.id, z); } });
       host.appendChild(row);
-      if(isG && open) draw(n.children, depth + 1);
+      if(isG && open) draw(kidsA, depth + 1);
     }
   };
   // auto-expand ancestors of selected nodes
@@ -1536,16 +1592,19 @@ function applyProp(prop, val, commit){
 }
 function transformProp(prop, val, commit){
   const tops = A.topSel(); if(!tops.length) return; const leaves = targets();
+  if(prop === 'rot' && A.hasKidsIn(tops)){ A.ui.toast('Frames that contain layers cannot be rotated yet'); A.ui.renderInspector(); return; }
   if(leaves.length === 1 && tops.length === 1 && !tops[0].children){
     const n = leaves[0];
     if(prop === 'w' || prop === 'h'){ val = Math.max(1, val); const r = n.w / n.h; if(n.ar){ if(prop === 'w'){ n.h = A.round(val / r); } else { n.w = A.round(val * r); } } }
+    if((prop === 'x' || prop === 'y') && n.kids){ const d = val - n[prop]; n.kids.forEach(k => A.translate(k, prop === 'x' ? d : 0, prop === 'y' ? d : 0)); }
     n[prop] = val;
   } else {
     const bb = A.bbox(tops);
     if(prop === 'x' || prop === 'y'){ const d = val - bb[prop]; tops.forEach(t => A.translate(t, prop === 'x' ? d : 0, prop === 'y' ? d : 0)); }
     else if(prop === 'rot'){ leaves.forEach(l => l.rot = val); }
     else { let sx = prop === 'w' ? Math.max(1, val) / bb.w : 1, sy = prop === 'h' ? Math.max(1, val) / bb.h : 1;
-      leaves.forEach(l => { if(prop === 'w'){ l.x = A.round(bb.x + (l.x - bb.x) * sx); l.w = A.round(l.w * sx); } else { l.y = A.round(bb.y + (l.y - bb.y) * sy); l.h = A.round(l.h * sy); } }); }
+      const sub = []; tops.forEach(t => A.subtree(t).forEach(x => sub.push(x)));
+      sub.forEach(l => { if(prop === 'w'){ l.x = A.round(bb.x + (l.x - bb.x) * sx); l.w = A.round(l.w * sx); } else { l.y = A.round(bb.y + (l.y - bb.y) * sy); l.h = A.round(l.h * sy); } }); }
   }
   if(commit) A.commit(); else A.live();
 }
@@ -1903,13 +1962,14 @@ async function parse(html, css){
     if(abEl === d.body){ ab.w = A.state.artboard.w; ab.h = A.state.artboard.h; }
     const abr = abEl.getBoundingClientRect(); const root = []; const groupMap = new Map(); const used = new Set();
     const num = v => { const f = parseFloat(v); return isNaN(f) ? 0 : f; };
-    Array.from(abEl.children).forEach(el => {
+    const proc = (el, root, par) => {
       const cs = w.getComputedStyle(el), tag = el.tagName.toLowerCase();
       let type = el.dataset.type; if(!A.TYPES[type] || type === 'group') type = tag === 'img' ? 'image' : tag === 'button' ? 'button' : /^h[1-6]$/.test(tag) ? 'heading' : tag === 'p' ? 'paragraph' : 'html';
       const r = el.getBoundingClientRect(); const abs = cs.position === 'absolute';
       const n = A.newNode(type); if(el.dataset.id && !used.has(el.dataset.id)){ n.id = el.dataset.id; } used.add(n.id);
       n.name = el.dataset.name || A.TYPES[type].label;
-      if(abs){ n.x = num(cs.left); n.y = num(cs.top); n.w = num(cs.width); n.h = num(cs.height); } else { n.x = r.left - abr.left; n.y = r.top - abr.top; n.w = r.width; n.h = r.height; }
+      const og = A.originOf(par);
+      if(abs){ n.x = num(cs.left) + og.x; n.y = num(cs.top) + og.y; n.w = num(cs.width); n.h = num(cs.height); } else { n.x = r.left - abr.left; n.y = r.top - abr.top; n.w = r.width; n.h = r.height; }
       n.x = A.round(n.x); n.y = A.round(n.y); n.w = A.round(Math.max(1, n.w)); n.h = A.round(Math.max(1, n.h));
       const tf = cs.transform; if(tf && tf !== 'none'){ const mt = /matrix\(([^)]+)\)/.exec(tf); if(mt){ const v = mt[1].split(',').map(parseFloat); n.rot = A.round(Math.atan2(v[1], v[0]) * 180 / Math.PI, 1); } }
       n.visible = !el.hasAttribute('hidden'); n.locked = el.dataset.locked === 'true';
@@ -1944,12 +2004,15 @@ async function parse(html, css){
       const gp = el.dataset.groups ? el.dataset.groups.split('|').filter(Boolean).map(s => { const i = s.indexOf(':'); return {id:s.slice(0, i), name:decodeURIComponent(s.slice(i + 1))}; }) : [];
       let arr = root; gp.forEach(g => { let grp = arr[arr.length - 1]; if(!(grp && grp.children && grp.id === g.id)){ grp = {id:g.id, type:'group', name:g.name, visible:true, locked:false, children:[]}; arr.push(grp); } arr = grp.children; });
       arr.push(n);
-    });
+      if(A.isCont(n)){ n.kids = []; Array.from(el.children).forEach(ch => { if(ch.dataset && ch.dataset.type) proc(ch, n.kids, n); }); }
+    };
+    Array.from(abEl.children).forEach(el => proc(el, root, null));
     return {ab, root};
   } finally { fr.remove(); }
 }
 function colorOf(c){ if(!c || c === 'transparent' || /^rgba\(\s*0,\s*0,\s*0,\s*0\s*\)$/.test(c)) return ''; const m = /^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/.exec(c); if(m) return '#' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join(''); return c; }
 
+code.parse = parse;
 code.apply = async function(silent){
   clearTimeout(applyTimer);
   if(!inited || !dirtyCode){ if(!silent) setStatus('Nothing to apply', ''); return; }
