@@ -491,3 +491,19 @@ html{overflow:hidden}
 }
 
 #layers .layer{content-visibility:auto;contain-intrinsic-size:auto 30px}
+
+/* Phase 5 Fix: multi-tab banner */
+#tab-banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 14px;background:#fff4d6;color:#4a3500;border-bottom:1px solid #e5c76b;font-size:13px;line-height:1.35;position:relative;z-index:30}
+#tab-banner[hidden]{display:none}
+#tab-banner[data-mode="conflict"]{background:#ffe3e0;color:#5a1410;border-bottom-color:#e59a94}
+#tab-banner .tb-msg{flex:1 1 260px;min-width:0}
+#tab-banner .tb-btns{display:flex;flex-wrap:wrap;gap:6px}
+#tab-banner .btn{min-height:32px;padding:4px 10px;font-size:12.5px}
+.save-status.conflict .dot,.save-status.conflict::before{background:#d93025}
+.save-status.conflict{color:#d93025}
+@media (max-width:420px){#save-status.error,#save-status.conflict{display:inline-flex}}
+@media (pointer:coarse),(max-width:720px){#tab-banner .btn{min-height:40px}.dlg footer .btn{min-height:40px}}
+@media (pointer:coarse),(max-width:820px){#tab-banner .btn,.dlg footer .btn,.dlg header button,.pm-layer .btn,.pm-layer button{min-height:40px}.dlg header button,.pm-layer .icon-btn{min-width:40px}}
+#tab-banner .btn.outline{color:inherit;background:rgba(255,255,255,.6);border-color:rgba(0,0,0,.35)}
+#tab-banner .btn.outline:hover{background:#fff}
+#tab-banner .btn.danger{color:#8a1c14;border-color:#8a1c14}
