@@ -2072,7 +2072,7 @@ A.loadExample = async function(){ return A.createProject('Example: landing hero'
 A.newBlank = function(){ return A.createProject('Untitled project'); };
 A.resetWorkspace = async function(){
   try{ await A.store.clearAll(); }catch(e){ ui.toast('Could not clear browser storage. Nothing was deleted.', true); return; }
-  await A.idb.clear(); A.assets = []; A.metas = []; A.pid = null; A.clearRecovery(); try{ localStorage.removeItem('atelier.project.v1'); localStorage.removeItem('pinaxel.current.v1'); }catch(e){}
+  await A.idb.clear(); A.assets = []; A.metas = []; A.pid = null; A.clearRecovery(); try{ localStorage.removeItem('atelier.project.v1'); localStorage.removeItem('pinaxel.legacy.migrated.v1'); localStorage.removeItem('pinaxel.current.v1'); }catch(e){}
   await A.loadExample(); await A.refreshRefs(); ui.toast('Workspace reset');
 };
 
@@ -2193,7 +2193,7 @@ document.addEventListener('fullscreenchange', () => setTimeout(() => A.fit(), 12
    Everything here is stored in THIS browser only (IndexedDB + a small
    localStorage recovery slot). There is no backend and no cloud sync.
    ====================================================================== */
-const SCHEMA = 2, RK = 'pinaxel.recovery.v1', CURK = 'pinaxel.current.v1', SORTK = 'pinaxel.pmsort.v1';
+const SCHEMA = 2, RK = 'pinaxel.recovery.v1', SESP = 'pinaxel.sess.', REVK = 'pinaxel.rev.', SESSION_STALE = 150000, CURK = 'pinaxel.current.v1', SORTK = 'pinaxel.pmsort.v1';
 A.SCHEMA = SCHEMA; A.SAVE_DELAY = 600; A.REV_AUTO_MS = 10 * 60 * 1000; A.REV_MAX = 40;
 
 /* ---- storage layer (single place to swap for a backend later) ---- */
@@ -2214,7 +2214,8 @@ A.store = (function(){
     return new Promise((res, rej) => {
       let out, t; try{ t = d.transaction(stores, mode); out = fn(t); }catch(e){ rej(e); return; }
       t.oncomplete = () => res(out && typeof out === 'object' && 'result' in out ? out.result : out);
-      t.onerror = () => rej(t.error || new Error('Storage error')); t.onabort = () => rej(t.error || new Error('Storage transaction aborted'));
+      const conflict = () => Object.assign(new Error('This project changed in another tab'), {code:'conflict', deleted:!!(t._c && t._c.deleted), stored:t._c && t._c.stored});
+      t.onerror = () => rej(t._c ? conflict() : (t.error || new Error('Storage error'))); t.onabort = () => rej(t._c ? conflict() : (t.error || new Error('Storage transaction aborted')));
     });
   };
   const S = (t, n) => t.objectStore(n);
@@ -2223,7 +2224,19 @@ A.store = (function(){
   api.getMeta = id => run(['meta'], 'readonly', t => S(t, 'meta').get(id));
   api.getProj = id => run(['proj'], 'readonly', t => S(t, 'proj').get(id));
   /* meta and content are written in ONE transaction: both land or neither does */
-  api.put = (meta, rec) => run(['meta', 'proj'], 'readwrite', t => { S(t, 'proj').put(rec); return S(t, 'meta').put(meta); });
+  /* optimistic concurrency: with `expect` the write only happens if the stored revision number equals it, checked INSIDE the same transaction */
+  api.put = (meta, rec, expect) => {
+    if(expect === undefined) return run(['meta', 'proj'], 'readwrite', t => { S(t, 'proj').put(rec); return S(t, 'meta').put(meta); });
+    return run(['meta', 'proj'], 'readwrite', t => {
+      const g = S(t, 'meta').get(meta.id);
+      g.onsuccess = () => {
+        const cur = g.result, have = cur ? (cur.rev || 0) : null;
+        if((have === null && expect > 0) || (have !== null && have !== expect)){ t._c = {deleted:have === null, stored:cur}; t.abort(); return; }
+        meta.rev = rec.rev = expect + 1; S(t, 'proj').put(rec); S(t, 'meta').put(meta);
+      };
+      return {get result(){ return meta.rev; }};
+    });
+  };
   api.del = id => run(['meta', 'proj', 'revs'], 'readwrite', t => {
     S(t, 'meta').delete(id); S(t, 'proj').delete(id);
     const c = S(t, 'revs').index('pid').openKeyCursor(IDBKeyRange.only(id));
@@ -2282,19 +2295,20 @@ A.refreshRefs = async () => {
 A.extRefs = new Map(); A.revRefs = new Set();
 
 /* ---- save status + auto-save ---- */
-A.pid = null; A.created = 0; A.modified = 0; A.lastSaved = ''; A.saveStatus = 'saved'; A.saveError = '';
-const SAVE_TEXT = {saved:'Saved', saving:'Saving…', unsaved:'Unsaved changes', error:'Save failed'};
+A.pid = null; A.created = 0; A.modified = 0; A.lastSaved = ''; A.saveStatus = 'saved'; A.saveError = ''; A.rev = 0; A.conflict = null; A.newerRev = 0;
+A.sid = 's' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const SAVE_TEXT = {saved:'Saved', saving:'Saving…', unsaved:'Unsaved changes', error:'Save failed', conflict:'Not saved: conflict'};
 A.setSaveStatus = function(s){
   A.saveStatus = s; const el = $('#save-status'); if(!el) return;
-  ['saving', 'unsaved', 'error'].forEach(c => el.classList.toggle(c, s === c));
+  ['saving', 'unsaved', 'error', 'conflict'].forEach(c => el.classList.toggle(c, s === c));
   $('#save-text').textContent = SAVE_TEXT[s] || 'Saved';
-  const tip = s === 'saved' ? 'All changes are saved in this browser' : s === 'error' ? (A.saveError || 'Could not save') + '. Your changes are still open here. Export the project JSON to keep a copy.' : s === 'saving' ? 'Writing to browser storage…' : 'Changes will be saved in a moment';
+  const tip = s === 'saved' ? 'All changes are saved in this browser' : s === 'conflict' ? 'This project was saved in another tab. Your changes here are NOT saved and nothing was overwritten. Choose an option in the bar above.' : s === 'error' ? (A.saveError || 'Could not save') + '. Your changes are still open here. Export the project JSON to keep a copy.' : s === 'saving' ? 'Writing to browser storage…' : 'Changes will be saved in a moment';
   el.title = tip; el.setAttribute('aria-label', SAVE_TEXT[s] + '. ' + tip);
 };
 let saveTimer = 0, retryTimer = 0, saveChain = Promise.resolve(), errToasted = false, saveCount = 0;
 A.isDirty = () => !!A.pid && A.snapshot() !== A.lastSaved;
 A.dirty = function(){
-  if(!A.pid) return; clearTimeout(saveTimer);
+  if(!A.pid || A.conflict) return; clearTimeout(saveTimer);
   if(!A.isDirty()){ if(A.saveStatus !== 'saved'){ A.setSaveStatus('saved'); A.clearRecovery(A.pid); } return; }
   A.setSaveStatus('unsaved'); saveTimer = setTimeout(() => A.saveNow(), A.SAVE_DELAY);
 };
@@ -2302,22 +2316,24 @@ A.dirty = function(){
 A.saveNow = function(){ clearTimeout(saveTimer); const p = saveChain.then(doSave); saveChain = p.catch(() => {}); return p; };
 async function doSave(){
   const pid = A.pid; if(!pid) return true;
-  const snap = A.snapshot();
+  if(A.conflict){ A.saveError = 'This project changed in another tab'; return false; }
+  const snap = A.snapshot(); const expect = A.rev;
   if(snap === A.lastSaved){ if(A.saveStatus !== 'saved') A.setSaveStatus('saved'); return true; }
   A.setSaveStatus('saving');
   const now = Date.now();
   try{
     const st = JSON.parse(snap);
-    const meta = A.metaOf(pid, st, A.created, now);
-    await A.store.put(meta, {id:pid, schema:SCHEMA, app:'pinaxel', state:st, view:{zoom:A.view.zoom, x:A.view.x, y:A.view.y}});
+    const meta = A.metaOf(pid, st, A.created, now); const prevM = A.metas.find(m => m.id === pid); if(prevM && prevM.legacySig) meta.legacySig = prevM.legacySig;
+    const newRev = await A.store.put(meta, {id:pid, schema:SCHEMA, app:'pinaxel', state:st, view:{zoom:A.view.zoom, x:A.view.x, y:A.view.y}}, expect);
     if(A.pid !== pid) return true;
+    A.rev = newRev; meta.rev = newRev; A.newerRev = 0; announceSaved(pid, newRev);
     A.lastSaved = snap; A.modified = now; setMeta(meta); A.clearRecovery(pid); errToasted = false; clearTimeout(retryTimer); A.saveError = '';
     if(now - (A.lastRevAt || 0) >= A.REV_AUTO_MS){ A.lastRevAt = now; A.addRevision(pid, st, 'Autosave checkpoint', 'auto').catch(() => {}); }
     if(++saveCount % 25 === 0) A.checkQuota();
     if(A.snapshot() !== snap){ A.setSaveStatus('unsaved'); clearTimeout(saveTimer); saveTimer = setTimeout(() => A.saveNow(), A.SAVE_DELAY); }
     else A.setSaveStatus('saved');
     return true;
-  }catch(e){ A.saveFail(e); return false; }
+  }catch(e){ if(e && e.code === 'conflict') A.markConflict(e); else A.saveFail(e); return false; }
 }
 A.saveFail = function(e){
   const q = e && (e.name === 'QuotaExceededError' || /quota/i.test(String(e.message)));
@@ -2329,9 +2345,13 @@ A.saveFail = function(e){
 A.checkQuota = async () => { try{ const e = await navigator.storage.estimate(); if(e.quota && e.usage / e.quota > 0.8) A.toast('Browser storage is ' + Math.round(e.usage / e.quota * 100) + '% full. Delete unused projects or assets, or export JSON backups.', true); return e; }catch(x){ return null; } };
 
 /* ---- recovery (localStorage slot, written only when changes are not safely stored) ---- */
-A.writeRecovery = () => { if(!A.pid) return false; try{ localStorage.setItem(RK, JSON.stringify({pid:A.pid, ts:Date.now(), name:A.state.name, base:A.modified, state:A.state})); return true; }catch(e){ return false; } };
-A.readRecovery = () => { try{ const r = JSON.parse(localStorage.getItem(RK) || 'null'); return r && r.pid && r.state && Array.isArray(r.state.root) ? r : null; }catch(e){ return null; } };
-A.clearRecovery = pid => { try{ const raw = localStorage.getItem(RK); if(!raw) return; if(!pid){ localStorage.removeItem(RK); return; } let r = null; try{ r = JSON.parse(raw); }catch(e){} if(!r || r.pid === pid) localStorage.removeItem(RK); }catch(e){} };
+const RKP = 'pinaxel.rec.', recKey = pid => RKP + A.sid + '.' + pid;
+A.writeRecovery = () => { if(!A.pid) return false; try{ localStorage.setItem(recKey(A.pid), JSON.stringify({pid:A.pid, sid:A.sid, ts:Date.now(), name:A.state.name, base:A.modified, baseRev:A.rev, state:A.state})); return true; }catch(e){ return false; } };
+A.listRecovery = () => { const out = []; try{ for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(!k || !(k.startsWith(RKP) || k === RK)) continue; try{ const r = JSON.parse(localStorage.getItem(k)); if(r && r.pid && r.state && Array.isArray(r.state.root)){ r.key = k; r.sid = r.sid || 'legacy'; out.push(r); } }catch(e){} } }catch(e){} return out.sort((a, b) => a.ts - b.ts); };
+A.readRecovery = () => A.listRecovery().find(r => r.sid === A.sid) || null;
+A.removeRecovery = key => { try{ localStorage.removeItem(key); }catch(e){} };
+/* clears only THIS tab's recovery data (another tab's draft is never touched) */
+A.clearRecovery = pid => { try{ if(pid) localStorage.removeItem(recKey(pid)); else A.listRecovery().forEach(r => { if(r.sid === A.sid) localStorage.removeItem(r.key); }); }catch(e){} };
 const lastChance = () => { if(A.pid && A.isDirty() && !A.switching){ A.writeRecovery(); A.saveNow(); } };
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') lastChance(); });
 window.addEventListener('pagehide', lastChance); window.addEventListener('beforeunload', lastChance);
@@ -2353,7 +2373,7 @@ A.addRevision = async function(pid, st, label, kind){
 };
 
 /* ---- opening, creating, switching ---- */
-A.damaged = new Set(); A.switching = false;
+A.damaged = new Set(); A.switching = false; A.dismissed = new Set(); A.newerDismissed = 0;
 A.readProject = async function(id){
   const [meta, rec] = await Promise.all([A.store.getMeta(id), A.store.getProj(id)]);
   const fail = (m, raw) => Object.assign(new Error(m), {raw:raw || rec, id});
@@ -2366,14 +2386,14 @@ A.readProject = async function(id){
 const histKeep = new Map();
 function applyProject(id, meta, state, view){
   if(A.pid && A.pid !== id){ histKeep.set(A.pid, {stack:A.hist.stack, idx:A.hist.idx}); if(histKeep.size > 5) histKeep.delete(histKeep.keys().next().value); }
-  A.pid = id; A.state = state; A.created = meta.created; A.modified = meta.modified; A.sel = []; A.lastRevAt = 0;
+  A.pid = id; A.state = state; A.created = meta.created; A.modified = meta.modified; A.sel = []; A.lastRevAt = 0; A.rev = meta.rev || 0; A.conflict = null; A.newerRev = 0; A.dismissed.delete(id); A.newerDismissed = 0;
   A.histReset(); const keep = histKeep.get(id); if(keep && keep.stack[keep.idx] === A.snapshot()){ A.hist.stack = keep.stack; A.hist.idx = keep.idx; }
   A.lastSaved = A.snapshot(); A.saveError = ''; errToasted = false; clearTimeout(saveTimer); clearTimeout(retryTimer);
   setMeta(meta); try{ localStorage.setItem(CURK, id); }catch(e){}
   A.setSaveStatus('saved'); A.ui.renderAssets(); A.refresh(true);
   if(view && isFinite(view.zoom) && isFinite(view.x) && isFinite(view.y)){ A.view.zoom = A.clamp(+view.zoom, 0.05, 8); A.view.x = +view.x; A.view.y = +view.y; A.applyView(); } else A.fit();
   document.title = state.name + ' · Pinaxel';
-  A.refreshRefs();
+  A.refreshRefs(); A.beat(); A.updateBanner();
   A.store.listRevs(id).then(l => { const last = l.sort((a, b) => b.ts - a.ts)[0]; A.lastRevAt = last ? last.ts : 0; if(!last || last.sig !== A.sig(A.lastSaved) && Date.now() - last.ts > A.REV_AUTO_MS){ A.lastRevAt = Date.now(); A.addRevision(id, A.lastSaved, 'Opened project', 'auto').catch(() => {}); } }).catch(() => {});
 }
 function ask(title, text, okLabel, danger){
@@ -2399,7 +2419,7 @@ A.openProject = async function(id, o){
     if(id === A.pid && !o.force) return true;
     if(A.pid && !o.skipFlush){
       const ok = await A.flush();
-      if(!ok && !(await ask('Current project is not saved', 'Browser storage rejected the last save (' + A.saveError + '). An emergency copy is kept and offered for recovery the next time Pinaxel opens. Switch projects anyway?', 'Switch anyway', true))) return false;
+      if(!ok && !(await ask('Current project is not saved', 'The last changes could not be saved (' + A.saveError + '). An emergency copy is kept and offered for recovery the next time Pinaxel opens. Switch projects anyway?', 'Switch anyway', true))) return false;
     }
     let r; try{ r = await A.readProject(id); }catch(e){ A.damaged.add(id); A.showDamaged(e); return false; }
     A.damaged.delete(id);
@@ -2409,11 +2429,12 @@ A.openProject = async function(id, o){
 };
 A.createProject = async function(name, state, o){
   o = o || {};
-  if(A.pid && !o.skipFlush){ const ok = await A.flush(); if(!ok && !(await ask('Current project is not saved', 'Browser storage rejected the last save (' + A.saveError + '). Create the new project anyway? An emergency copy of the current one is kept for recovery.', 'Continue', true))) return null; }
+  if(A.pid && !o.skipFlush){ const ok = await A.flush(); if(!ok && !(await ask('Current project is not saved', 'The last changes could not be saved (' + A.saveError + '). Create the new project anyway? An emergency copy of the current one is kept for recovery.', 'Continue', true))) return null; }
   const id = 'p' + A.uid() + Math.random().toString(36).slice(2, 5), now = Date.now();
   const st = state || A.blankState(''); st.name = A.uniqueProjectName(name || st.name || 'Untitled project');
   const s = A.normalizeState(st); const meta = A.metaOf(id, s, now, now);
-  try{ await A.store.put(meta, {id, schema:SCHEMA, app:'pinaxel', state:s}); }catch(e){ A.toast('Could not create the project: ' + (e && e.name === 'QuotaExceededError' ? 'browser storage is full' : 'browser storage failed') + '. Nothing was changed.', true); return null; }
+  if(o.legacySig) meta.legacySig = o.legacySig;
+  try{ await A.store.put(meta, {id, schema:SCHEMA, app:'pinaxel', state:s}, 0); }catch(e){ A.toast('Could not create the project: ' + (e && e.name === 'QuotaExceededError' ? 'browser storage is full' : 'browser storage failed') + '. Nothing was changed.', true); return null; }
   setMeta(meta);
   if(o.open === false) return id;
   return (await A.openProject(id, {skipFlush:true})) ? id : null;
@@ -2424,7 +2445,7 @@ A.duplicateProject = async function(id){
   const nid = 'p' + A.uid() + Math.random().toString(36).slice(2, 5), now = Date.now();
   const st = JSON.parse(JSON.stringify(r.state)); st.name = A.uniqueProjectName(r.state.name + ' Copy');
   const meta = A.metaOf(nid, st, now, now);
-  try{ await A.store.put(meta, {id:nid, schema:SCHEMA, app:'pinaxel', state:st, view:r.rec.view}); }catch(e){ A.toast('Could not duplicate the project (browser storage ' + (e && e.name === 'QuotaExceededError' ? 'is full' : 'failed') + ').', true); return null; }
+  try{ await A.store.put(meta, {id:nid, schema:SCHEMA, app:'pinaxel', state:st, view:r.rec.view}, 0); }catch(e){ A.toast('Could not duplicate the project (browser storage ' + (e && e.name === 'QuotaExceededError' ? 'is full' : 'failed') + ').', true); return null; }
   setMeta(meta); A.refreshRefs(); return nid;
 };
 A.renameProject = async function(id, name){
@@ -2433,14 +2454,14 @@ A.renameProject = async function(id, name){
   if(id === A.pid){ if(uniq !== A.state.name){ A.state.name = uniq; A.commit(); } document.title = uniq + ' · Pinaxel'; return true; }
   try{
     const r = await A.readProject(id); r.rec.state.name = uniq; r.state.name = uniq; const meta = Object.assign({}, r.meta, {name:uniq, modified:Date.now()});
-    await A.store.put(meta, Object.assign({}, r.rec, {id, state:r.state})); setMeta(meta); return true;
-  }catch(e){ A.toast('Could not rename the project. Nothing was changed.', true); return false; }
+    const nr = await A.store.put(meta, Object.assign({}, r.rec, {id, state:r.state}), r.meta.rev || 0); meta.rev = nr; setMeta(meta); return true;
+  }catch(e){ A.toast(e && e.code === 'conflict' ? 'That project changed in another tab. Nothing was renamed, try again.' : 'Could not rename the project. Nothing was changed.', true); return false; }
 };
 A.deleteProject = async function(id){
   let meta; try{ meta = await A.store.getMeta(id); }catch(e){ A.toast('Browser storage is unavailable. Nothing was deleted.', true); return false; }
   if(!meta){ A.toast('That project is already gone'); await A.refreshRefs(); return true; }
   try{ await A.store.del(id); }catch(e){ A.toast('Could not delete "' + meta.name + '". It is still saved.', true); return false; }
-  A.metas = A.metas.filter(m => m.id !== id); A.damaged.delete(id); A.clearRecovery(id);
+  A.metas = A.metas.filter(m => m.id !== id); A.damaged.delete(id); A.clearRecovery(id); try{ localStorage.removeItem(REVK + id); }catch(e){}
   if(id === A.pid){
     A.pid = null; clearTimeout(saveTimer);
     const next = A.metas.slice().sort((a, b) => b.modified - a.modified)[0];
@@ -2464,30 +2485,70 @@ A.bootProjects = async function(buildExample){
     A.setSaveStatus('error'); A.toast('Browser storage is unavailable. You can edit, but nothing is saved. Export the project JSON to keep your work.', true); return;
   }
   A.metas = metas;
+  const leg = A.legacyResult = await A.migrateLegacy({}); metas = A.metas;
+  if(leg.status === 'failed') A.toast('Your previous project could not be migrated (' + leg.why + '). It was left untouched and will be retried next time.', true);
   if(!metas.length){
-    let st = null;
-    try{ const p = JSON.parse(localStorage.getItem('atelier.project.v1') || 'null'); if(p && Array.isArray(p.root)) st = A.normalizeState(p); }catch(e){}
-    if(!st) st = await buildExample();
+    const st = await buildExample();
     const id = await A.createProject(st.name || 'My first project', st, {skipFlush:true, open:false}); metas = A.metas;
     if(!id) { A.state = st; A.pid = 'p' + A.uid(); A.histReset(); A.saveNow(); return; }
   }
   let want = null; try{ want = localStorage.getItem(CURK); }catch(e){}
-  const rec = A.readRecovery();
-  const order = [...metas].sort((a, b) => b.modified - a.modified); if(rec && metas.some(m => m.id === rec.pid)) want = rec.pid;
+  const cands = A.recoveryCandidates();
+  const order = [...metas].sort((a, b) => b.modified - a.modified);
+  if(leg.status === 'migrated') want = leg.pid; else if(cands.length && metas.some(m => m.id === cands[0].pid)) want = cands[0].pid;
   if(want){ const i = order.findIndex(m => m.id === want); if(i > 0) order.unshift(order.splice(i, 1)[0]); }
   let opened = false;
   for(const m of order){ if(await A.openProject(m.id, {skipFlush:true, force:true})){ opened = true; break; } }
   if(!opened){ A.toast('No saved project could be opened. The damaged data was left untouched.', true); await A.createProject('Untitled project', null, {skipFlush:true}); }
-  await A.checkRecovery(rec);
+  await A.checkRecovery();
 };
-A.checkRecovery = async function(rec){
-  rec = rec || A.readRecovery(); if(!rec) return;
-  const meta = A.metas.find(m => m.id === rec.pid); if(!meta){ A.clearRecovery(); return; }
-  let stored = null; try{ stored = (await A.readProject(rec.pid)).state; }catch(e){}
-  let rs; try{ rs = A.normalizeState(JSON.parse(JSON.stringify(rec.state))); }catch(e){ A.clearRecovery(); return; }
-  if(stored && JSON.stringify(stored) === JSON.stringify(rs)){ A.clearRecovery(); return; }
+
+/* ---- legacy (pre-Phase-5, single project) migration: idempotent, verified, never destructive ---- */
+const LEGK = 'atelier.project.v1', LEGM = 'pinaxel.legacy.migrated.v1';
+A.legacyRaw = () => { try{ return localStorage.getItem(LEGK); }catch(e){ return null; } };
+A.legacyMarker = () => { try{ return JSON.parse(localStorage.getItem(LEGM) || 'null'); }catch(e){ return null; } };
+A.legacyPending = () => !!A.legacyRaw() && !A.legacyMarker();
+const setLegMarker = (pid, sig, via) => { try{ localStorage.setItem(LEGM, JSON.stringify({pid, sig, via, ts:Date.now()})); }catch(e){} };
+A.migrateLegacy = async function(o){
+  o = o || {}; const raw = A.legacyRaw(); if(!raw) return {status:'none'};
+  const mk = A.legacyMarker(); if(mk) return {status:'already', pid:mk.pid};
+  const lsig = A.sig(raw); let st;
+  try{ const p = JSON.parse(raw); if(!p || !Array.isArray(p.root)) return {status:'failed', why:'the old save has no layer list'}; st = A.normalizeState(p); }catch(e){ return {status:'failed', why:'the old save could not be read'}; }
+  const want = JSON.stringify(st);
+  /* already migrated? decide by stable evidence (our own meta marker, or a checkpoint holding this exact content), never by name */
+  for(const m of A.metas) if(m.legacySig === lsig){ setLegMarker(m.id, lsig, 'meta'); return {status:'already', pid:m.id}; }
+  if(!o.force) for(const m of A.metas){ let revs = []; try{ revs = await A.store.listRevs(m.id); }catch(e){} if(revs.some(r => r.sig === A.sig(want))){ setLegMarker(m.id, lsig, 'checkpoint match'); return {status:'already', pid:m.id, via:'checkpoint match'}; } }
+  if(A.metas.length && !o.force) return {status:'pending'};
+  const layers = A.countOf(st), refs = A.stateAssets(st), nm = st.name || 'My first project';
+  const id = await A.createProject(nm, JSON.parse(want), {skipFlush:true, open:false, legacySig:lsig});
+  if(!id) return {status:'failed', why:'it could not be written to browser storage'};
+  let ok = false, back = null;
+  try{ back = await A.readProject(id); const a = JSON.parse(want); a.name = back.state.name; ok = JSON.stringify(a) === JSON.stringify(back.state) && A.countOf(back.state) === layers; }catch(e){}
+  if(!ok){ try{ await A.store.del(id); }catch(e){} A.metas = A.metas.filter(m => m.id !== id); return {status:'failed', why:'the copy did not match the original, so it was discarded'}; }
+  const missing = refs.filter(r => !A.assetById(r));
+  setLegMarker(id, lsig, 'migrated');
+  return {status:'migrated', pid:id, layers, assets:refs.length, missingAssets:missing.length};
+};
+
+/* ---- recovery candidates / prompt (per-session records, live tabs' drafts are never offered) ---- */
+A.recoveryCandidates = () => A.listRecovery().filter(r => (r.sid === A.sid || !A.sessionLive(r.sid)) && A.metas.some(m => m.id === r.pid));
+let recOpen = false;
+A.checkRecovery = async function(){
+  if(recOpen) return; recOpen = true;
+  try{
+    for(;;){
+      const rec = A.listRecovery().find(r => (r.sid === A.sid || !A.sessionLive(r.sid))); if(!rec) break;
+      const meta = A.metas.find(m => m.id === rec.pid); if(!meta){ A.removeRecovery(rec.key); continue; }
+      let stored = null, storedMeta = null; try{ const r = await A.readProject(rec.pid); stored = r.state; storedMeta = r.meta; }catch(e){}
+      let rs; try{ rs = A.normalizeState(JSON.parse(JSON.stringify(rec.state))); }catch(e){ A.removeRecovery(rec.key); continue; }
+      if(stored && JSON.stringify(stored) === JSON.stringify(rs)){ A.removeRecovery(rec.key); continue; }
+      await recoveryDialog(rec, meta, stored, rs);
+    }
+  }finally{ recOpen = false; }
+};
+function recoveryDialog(rec, meta, stored, rs){
   const fmt = t => new Date(t).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
-  await new Promise(res => {
+  return new Promise(res => {
     const back = document.createElement('div'); back.className = 'dlg-back'; back.id = 'recovery-dialog';
     back.innerHTML = '<div class="dlg" role="alertdialog" aria-modal="true" aria-label="Recover unsaved changes"><header><h3>Recover unsaved changes?</h3></header><div class="dbody"></div><footer></footer></div>';
     const bd = back.querySelector('.dbody');
@@ -2495,15 +2556,15 @@ A.checkRecovery = async function(rec){
     bd.querySelector('b').textContent = '“' + meta.name + '”';
     const ft = back.querySelector('footer');
     const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.onclick = async () => { b.disabled = true; ft.querySelectorAll('button').forEach(x => x.disabled = true); await fn(); back.remove(); res(); }; ft.appendChild(b); return b; };
-    mk('Discard recovery', 'outline', async () => { try{ await A.addRevision(rec.pid, rs, 'Discarded unsaved changes', 'recovery'); }catch(e){} A.clearRecovery(); A.toast('Recovery discarded. The last saved version is open.'); });
+    mk('Discard recovery', 'outline', async () => { try{ await A.addRevision(rec.pid, rs, 'Discarded unsaved changes', 'recovery'); }catch(e){} A.removeRecovery(rec.key); A.toast('Recovery discarded. The last saved version is open.'); });
     const rb = mk('Recover changes', 'primary', async () => {
-      if(A.pid !== rec.pid){ const ok = await A.openProject(rec.pid, {skipFlush:true}); if(!ok) return; }
+      if(A.pid !== rec.pid){ const ok = await A.openProject(rec.pid, {skipFlush:true}); if(!ok){ return; } }
       try{ if(stored) await A.addRevision(rec.pid, stored, 'Before recovering unsaved changes', 'recovery'); }catch(e){}
-      A.state = rs; A.sel = []; A.commit(); A.fit(); A.saveNow(); A.toast('Recovered unsaved changes');
+      A.state = rs; A.sel = []; A.commit(); A.fit(); A.removeRecovery(rec.key); A.saveNow(); A.toast('Recovered unsaved changes');
     });
     $('#dialog-root').appendChild(back); setTimeout(() => rb.focus(), 30);
   });
-};
+}
 
 /* ---- undo history: also bounded by memory ---- */
 A.hist.budget = 60e6;
@@ -2521,6 +2582,90 @@ A.deleteSel = function(){
   if(gone >= 5 && A.pid && before) A.addRevision(A.pid, before, 'Before deleting ' + gone + ' layers', 'auto').catch(() => {});
 };
 
+/* ---- multi-tab protection: session registry, notices, conflict handling ----
+   Notifications use localStorage 'storage' events (fire in OTHER tabs only), plus a small
+   heartbeat. No continuous IndexedDB polling: the stored revision is read on focus/visibility
+   and every 30 s while visible. The authoritative guard is the revision check inside the save. */
+const sessKey = sid => SESP + sid;
+A.sessionLive = sid => { if(sid === A.sid) return true; try{ const v = JSON.parse(localStorage.getItem(sessKey(sid)) || 'null'); return !!v && Date.now() - v.ts < SESSION_STALE; }catch(e){ return false; } };
+A.beat = () => { try{ localStorage.setItem(sessKey(A.sid), JSON.stringify({pid:A.pid, ts:Date.now()})); }catch(e){} };
+A.peersOn = pid => { const out = []; try{ const now = Date.now(); for(let i = localStorage.length - 1; i >= 0; i--){ const k = localStorage.key(i); if(!k || !k.startsWith(SESP)) continue; const sid = k.slice(SESP.length); let v = null; try{ v = JSON.parse(localStorage.getItem(k)); }catch(e){} if(!v || now - v.ts >= SESSION_STALE){ if(sid !== A.sid) localStorage.removeItem(k); continue; } if(sid !== A.sid && v.pid === pid) out.push(sid); } }catch(e){} return out; };
+A.endSession = () => { try{ localStorage.removeItem(sessKey(A.sid)); }catch(e){} };
+function announceSaved(pid, rev){ try{ localStorage.setItem(REVK + pid, JSON.stringify({rev, sid:A.sid, ts:Date.now()})); }catch(e){} A.beat(); }
+A.checkNewer = async function(){
+  if(!A.pid || A.switching) return;
+  try{ const m = await A.store.getMeta(A.pid); if(m && (m.rev || 0) > A.rev) A.newerRev = m.rev; else if(m && !A.conflict) A.newerRev = 0; }catch(e){}
+  A.updateBanner();
+};
+window.addEventListener('storage', e => {
+  if(!e.key) return;
+  if(e.key.startsWith(SESP)) A.updateBanner();
+  else if(e.key === REVK + A.pid && e.newValue){ try{ const v = JSON.parse(e.newValue); if(v.sid !== A.sid && v.rev > A.rev){ A.newerRev = v.rev; A.updateBanner(); } }catch(x){} }
+  else if(e.key.startsWith(RKP) || e.key === RK){ /* another tab's recovery data: never touched here */ }
+});
+setInterval(() => { A.beat(); A.updateBanner(); }, 5000);
+setInterval(() => { if(document.visibilityState === 'visible') A.checkNewer(); }, 30000);
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible'){ A.beat(); A.checkNewer(); } });
+window.addEventListener('focus', () => A.checkNewer());
+window.addEventListener('pagehide', A.endSession);
+window.addEventListener('pageshow', e => { if(e.persisted){ A.beat(); A.checkNewer(); } });
+
+A.markConflict = function(e){
+  A.conflict = {deleted:!!(e && e.deleted), rev:e && e.stored ? e.stored.rev : 0, at:Date.now()};
+  clearTimeout(saveTimer); clearTimeout(retryTimer); A.saveError = A.conflict.deleted ? 'This project was deleted in another tab' : 'This project changed in another tab';
+  A.setSaveStatus('conflict'); A.writeRecovery(); A.updateBanner();
+  A.toast(A.conflict.deleted ? 'This project was deleted in another tab. Your changes are kept here, nothing is saved yet.' : 'Another tab saved a newer version. Your changes here are NOT saved, and nothing was overwritten.', true);
+};
+const banner = document.createElement('div'); banner.id = 'tab-banner'; banner.setAttribute('role', 'alert'); banner.hidden = true;
+$('#topbar').after(banner);
+A.updateBanner = function(){
+  if(!A.pid){ banner.hidden = true; return; }
+  const others = A.peersOn(A.pid).length;
+  const mode = A.conflict ? 'conflict' : (A.newerRev > A.rev && A.newerRev !== A.newerDismissed) ? 'newer' : (others && !A.dismissed.has(A.pid)) ? 'others' : '';
+  banner.dataset.mode = mode; banner.hidden = !mode; document.body.classList.toggle('has-banner', !!mode);
+  if(!mode){ banner.innerHTML = ''; return; }
+  const msg = mode === 'conflict'
+    ? (A.conflict.deleted ? 'This project was deleted in another tab. Your changes here are kept but not saved.' : 'Another tab saved a newer version of this project. Your changes here are not saved, and nothing was overwritten.')
+    : mode === 'newer' ? 'A newer version of this project was saved in another tab.'
+    : 'This project is also open in another tab. Edit it in only one tab to avoid conflicting changes.';
+  const btns = [];
+  if(mode === 'conflict'){ btns.push(['copy', 'Save my work as a copy', 'primary']); if(!A.conflict.deleted){ btns.push(['reload', 'Load latest saved version', 'outline']); btns.push(['overwrite', 'Overwrite with mine…', 'outline danger']); } btns.push(['projects', 'Projects', 'outline']); }
+  else if(mode === 'newer'){ btns.push(['reload', 'Load latest', 'primary']); btns.push(['keep', 'Keep editing', 'outline']); btns.push(['projects', 'Projects', 'outline']); }
+  else { btns.push(['keep', 'Continue editing', 'primary']); btns.push(['reload', 'Load latest saved', 'outline']); btns.push(['projects', 'Projects', 'outline']); }
+  banner.innerHTML = '<span class="tb-msg"></span><span class="tb-btns"></span>'; banner.querySelector('.tb-msg').textContent = msg;
+  const hb = banner.querySelector('.tb-btns');
+  btns.forEach(([k, label, cls]) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.dataset.act = k; b.onclick = () => A.bannerAction(k); hb.appendChild(b); });
+};
+A.bannerAction = async function(k){
+  if(k === 'projects') return A.pm.open();
+  if(k === 'keep'){ if(banner.dataset.mode === 'newer') A.newerDismissed = A.newerRev; else A.dismissed.add(A.pid); return A.updateBanner(); }
+  if(k === 'copy') return A.conflictCopy();
+  if(k === 'reload') return A.reloadLatest();
+  if(k === 'overwrite') return A.conflictOverwrite();
+};
+/* keep the current work as a NEW project; the other tab's version of the original stays untouched */
+A.conflictCopy = async function(){
+  const oldPid = A.pid, st = JSON.parse(A.snapshot()), keep = A.conflict; st.name = A.cleanName(st.name + ' (conflicted copy)'); A.conflict = null;
+  const id = await A.createProject(st.name, st, {skipFlush:true});
+  if(!id){ A.conflict = keep; A.updateBanner(); return false; }
+  A.clearRecovery(oldPid); A.toast('Your changes are saved as "' + A.state.name + '". The original project keeps the other tab\'s version.'); return id;
+};
+A.reloadLatest = async function(){
+  const dirty = A.isDirty() || !!A.conflict;
+  if(dirty && !(await ask('Load the latest saved version?', 'The unsaved changes in this tab will be removed from the editor. A copy of them is kept in Version history so nothing is lost.', 'Load latest', true))) return false;
+  const pid = A.pid;
+  if(dirty){ try{ await A.addRevision(pid, A.snapshot(), 'Unsaved changes from this tab (before loading latest)', 'recovery'); }catch(e){ A.toast('Could not keep a copy of your unsaved changes, so nothing was reloaded.', true); return false; } }
+  clearTimeout(saveTimer); A.conflict = null; A.clearRecovery(pid);
+  const ok = await A.openProject(pid, {force:true, skipFlush:true}); if(ok) A.toast('Loaded the latest saved version'); return ok;
+};
+A.conflictOverwrite = async function(){
+  if(!(await ask('Overwrite the newer version?', 'This replaces the version saved in the other tab with the one in this tab. The other tab\'s version is kept in Version history first.', 'Overwrite', true))) return false;
+  try{
+    const cur = await A.readProject(A.pid); await A.addRevision(A.pid, cur.state, 'Saved in another tab (before overwrite)', 'restore');
+    A.rev = cur.meta.rev || 0; A.conflict = null; A.newerRev = 0; A.updateBanner(); A.setSaveStatus('unsaved'); const ok = await A.saveNow(); if(ok) A.toast('Saved. The other version is in Version history.'); return ok;
+  }catch(e){ A.toast('Could not overwrite safely. Nothing was changed.', true); A.markConflict({}); return false; }
+};
+
 /* ---- Project Manager UI ---- */
 const pm = A.pm = {sort:'modified'};
 try{ const s = localStorage.getItem(SORTK); if(['modified', 'created', 'name'].includes(s)) pm.sort = s; }catch(e){}
@@ -2534,6 +2679,7 @@ pm.build = function(){
       <button class="btn icon" id="pm-close" aria-label="Close projects">${A.icon('close')}</button></header>
     <div class="pm-tools"><button class="btn primary" id="pm-new">${A.icon('plus')}<span>New project</span></button>
       <button class="btn outline" id="pm-import">${A.icon('upload')}<span>Import JSON</span></button>
+      <button class="btn outline" id="pm-legacy" hidden>${A.icon('download')}<span>Import previous project</span></button>
       <label class="pm-sort">Sort <select id="pm-sort" aria-label="Sort projects"><option value="modified">Recently modified</option><option value="created">Newest created</option><option value="name">Alphabetical</option></select></label></div>
     <div class="pm-list" id="pm-list" role="list"></div>
     <footer class="pm-foot" id="pm-foot"></footer></div>`;
@@ -2545,6 +2691,7 @@ pm.build = function(){
   el.querySelector('#pm-sort').onchange = e => { pm.sort = e.target.value; try{ localStorage.setItem(SORTK, pm.sort); }catch(x){} pm.render(); };
   el.querySelector('#pm-new').onclick = () => pm.newProject();
   el.querySelector('#pm-import').onclick = () => $('#json-input').click();
+  el.querySelector('#pm-legacy').onclick = async () => { const r = await A.migrateLegacy({force:true}); if(r.status === 'migrated'){ A.toast('Imported your previous project' + (r.missingAssets ? ' (' + r.missingAssets + ' image(s) were missing from the asset library)' : '')); await A.openProject(r.pid); pm.close(); } else if(r.status === 'failed') A.toast('Could not import it (' + r.why + '). The old save was left untouched.', true); else A.toast('Nothing to import'); pm.render(); };
 };
 pm.open = async function(){
   pm.build(); await A.flush(); await A.refreshRefs(); pm.el.hidden = false; document.body.classList.add('pm-open'); pm.render(); setTimeout(() => { const f = pm.el.querySelector('.pm-card.active .open, #pm-new'); if(f) f.focus(); }, 30);
@@ -2572,7 +2719,7 @@ pm.renderList = function(metas){
 };
 pm.render = async function(){
   if(!pm.el) return; let metas = A.metas; try{ metas = await A.store.listMeta(); A.metas = metas; }catch(e){ metas = A.metas; }
-  pm.renderList(metas);
+  pm.renderList(metas); pm.el.querySelector('#pm-legacy').hidden = !A.legacyPending();
   const foot = pm.el.querySelector('#pm-foot'); let t = metas.length + ' project' + (metas.length === 1 ? '' : 's') + ' in this browser';
   try{ const e = await navigator.storage.estimate(); if(e.quota) t += ' · ' + fmtBytes(e.usage) + ' used of about ' + fmtBytes(e.quota) + ' (browser estimate)'; }catch(e){}
   foot.textContent = t;
