@@ -162,7 +162,64 @@ A.resolveSrc = function(src){
   if(src.startsWith('asset:')){ const a = A.assetById(src.slice(6)); return a ? a.src : ''; }
   return src;
 };
-A.assetUsed = id => { let u = false; A.walk(A.state.root, n => { if(n.src === 'asset:' + id) u = true; }); return u; };
+A.usageMap = function(){
+  const m = new Map(); const htmls = [];
+  A.walk(A.state.root, n => { if(n.children) return; if(n.src && n.src.startsWith('asset:')){ const id = n.src.slice(6); m.set(id, (m.get(id)||0) + 1); } else if(n.type === 'html' && n.html) htmls.push(n.html); });
+  if(htmls.length) A.assets.forEach(a => { const f = A.assetFile(a); htmls.forEach(h => { if(h.includes('assets/' + f)) m.set(a.id, (m.get(a.id)||0) + 1); }); });
+  return m;
+};
+A.assetUses = id => A.usageMap().get(id) || 0;
+A.assetUsed = id => A.assetUses(id) > 0;
+A.assetTrash = new Map();
+A.assetUI = {q:'', type:'all', show:'all', sort:'added', view:'grid', folder:'all', sel:null, limit:120};
+A.folders = (() => { try{ const f = JSON.parse(localStorage.getItem('atelier.assetfolders') || '[]'); return Array.isArray(f) ? f.filter(x => typeof x === 'string') : []; }catch(e){ return []; } })();
+A.saveFolders = () => { try{ localStorage.setItem('atelier.assetfolders', JSON.stringify(A.folders)); }catch(e){} };
+A.visibleAssets = () => A.assets.filter(a => !a.hidden);
+A.assetExt = function(a){
+  const t = String(a.type||'').toLowerCase(); if(t.includes('png')) return 'png'; if(t.includes('jpeg') || t.includes('jpg')) return 'jpg'; if(t.includes('svg')) return 'svg'; if(t.includes('webp')) return 'webp'; if(t.includes('gif')) return 'gif';
+  const m = /^data:image\/([a-z+]+)/.exec(a.src||''); if(m) return m[1].replace('jpeg','jpg').replace('svg+xml','svg');
+  const e = (/\.(png|jpe?g|svg|webp|gif)(\?|$)/i.exec(a.name||'') || [])[1]; return e ? e.toLowerCase().replace('jpeg','jpg') : 'img';
+};
+A.markUsed = id => { const a = A.assetById(id); if(a){ a.used = Date.now(); A.idb.put(a); } };
+A.numName = function(base){ const names = new Set(); A.walk(A.state.root, n => names.add(n.name)); let i = 1; while(names.has(base + ' ' + i)) i++; return base + ' ' + i; };
+A.uniqueAssetName = function(name){
+  const names = new Set(A.assets.map(a => a.name.toLowerCase())); if(!names.has(name.toLowerCase())) return name;
+  const m = /^(.*?)(\.[a-z0-9]+)?$/i.exec(name); let i = 2; while(names.has((m[1] + ' (' + i + ')' + (m[2]||'')).toLowerCase())) i++; return m[1] + ' (' + i + ')' + (m[2]||'');
+};
+A.sanitizeSvgText = function(txt){
+  const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
+  if(doc.querySelector('parsererror') || !doc.documentElement || doc.documentElement.localName.toLowerCase() !== 'svg') return null;
+  const walk = el => { Array.from(el.children).forEach(c => { if(/^(script|foreignobject|iframe|object|embed|audio|video)$/i.test(c.localName)){ c.remove(); return; } walk(c); });
+    Array.from(el.attributes).forEach(at => { const n = at.name.toLowerCase(), v = at.value.trim().toLowerCase(); if(n.startsWith('on') || ((n === 'href' || n === 'xlink:href' || n === 'src') && /^(javascript:|data:text\/html)/.test(v))) el.removeAttribute(at.name); }); };
+  walk(doc.documentElement); return new XMLSerializer().serializeToString(doc.documentElement);
+};
+A.hashStr = async s => { try{ const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return Array.from(new Uint8Array(d)).map(x => x.toString(16).padStart(2, '0')).join(''); }catch(e){ let h = 2166136261; for(let i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return 'f' + (h >>> 0).toString(16) + ':' + s.length; } };
+A.makeThumb = (src, sz) => new Promise(res => {
+  if(!/^data:image\/(png|jpeg|webp|gif)/.test(src) || (sz.w <= 200 && sz.h <= 200)) return res('');
+  const i = new Image(); i.onload = () => { try{ const k = 200 / Math.max(i.naturalWidth, i.naturalHeight); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.naturalWidth * k)); c.height = Math.max(1, Math.round(i.naturalHeight * k)); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); res(c.toDataURL(/^data:image\/jpeg/.test(src) ? 'image/jpeg' : 'image/png', 0.82)); }catch(e){ res(''); } };
+  i.onerror = () => res(''); i.src = src;
+});
+A.srcThumb = function(src){ if(src && src.startsWith('asset:')){ const a = A.assetById(src.slice(6)); return a ? (a.thumb || a.src) : ''; } return src || ''; };
+A.imgSizeStrict = src => new Promise(res => { const i = new Image(); i.onload = () => res({w:i.naturalWidth || 300, h:i.naturalHeight || 200}); i.onerror = () => res(null); i.src = src; });
+A.MAXBYTES = 10 * 1024 * 1024;
+A.insertAsset = function(a, at){
+  const k = Math.min(1, 420 / a.w, 420 / a.h); const w = Math.max(8, Math.round(a.w * k)), h = Math.max(8, Math.round(a.h * k));
+  const c = at || A.centerOfView(); const base = a.name.replace(/\.[^.]+$/, '');
+  const n = A.addNode('image', Math.round(c.x - w/2), Math.round(c.y - h/2), w, h, {src:'asset:' + a.id, name:base, ar:true});
+  A.markUsed(a.id); A.commit(); return n;
+};
+A.deleteAssets = async function(ids){
+  for(const id of ids){ const a = A.assetById(id); if(!a) continue;
+    if(A.assetUsed(id)){ a.hidden = true; await A.idb.put(a); }
+    else { A.assets = A.assets.filter(x => x.id !== id); A.assetTrash.set(id, a); await A.idb.del(id); }
+    if(A.assetUI.sel === id) A.assetUI.sel = null;
+  }
+  A.ui.renderAssets();
+};
+A.gcAssets = async function(){
+  const use = A.usageMap();
+  for(const a of A.assets.slice()) if(a.hidden && !use.get(a.id)){ A.assets = A.assets.filter(x => x.id !== a.id); await A.idb.del(a.id); }
+};
 A.safeFile = function(name, id){
   let base = name.replace(/\.[a-z0-9]+$/i,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'image';
   let ext = (/\.(png|jpe?g|svg|webp)$/i.exec(name) || [])[1];
@@ -175,26 +232,38 @@ A.assetFile = function(a){
   return (a.file = f);
 };
 A.addAsset = async function(a){
-  A.assets.push(a); A.assetFile(a); await A.idb.put(a); return a;
+  if(!a.added) a.added = Date.now();
+  A.assets.push(a); A.assetFile(a); const r = await A.idb.put(a);
+  if(r === null){ a.volatile = true; A.toast('Storage is full or unavailable. "' + a.name + '" is kept for this session only. Export the project JSON to keep it.', true); }
+  return a;
 };
 A.removeAsset = async function(id){ A.assets = A.assets.filter(a => a.id !== id); await A.idb.del(id); };
 A.readFile = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
 A.imgSize = src => new Promise(res => { const i = new Image(); i.onload = () => res({w:i.naturalWidth||300, h:i.naturalHeight||200}); i.onerror = () => res({w:300,h:200}); i.src = src; });
 A.OKTYPES = ['image/png','image/jpeg','image/svg+xml','image/webp','image/gif'];
 A.importFiles = async function(files){
-  const out = [];
+  const out = [], errs = [], dups = []; let i = 0; const tick = () => new Promise(r => setTimeout(r, 0));
   for(const f of files){
-    if(!A.OKTYPES.includes(f.type) && !/\.(png|jpe?g|svg|webp|gif)$/i.test(f.name)){ A.toast(f.name + ': unsupported type (use PNG, JPG, SVG, WebP or GIF)', true); continue; }
+    i++; A.ui && A.ui.assetProgress && A.ui.assetProgress(i, files.length, f.name); await tick();
+    const ext = (/\.(png|jpe?g|svg|webp|gif)$/i.exec(f.name) || [])[1];
+    if(!A.OKTYPES.includes(f.type) && !ext){ errs.push(f.name + ': unsupported type (use PNG, JPG, SVG, WebP or GIF)'); continue; }
+    if(f.size === 0){ errs.push(f.name + ': the file is empty'); continue; }
+    if(f.size > A.MAXBYTES){ errs.push(f.name + ': larger than 10 MB (' + (f.size/1048576).toFixed(1) + ' MB)'); continue; }
     try{
-      let src = await A.readFile(f);
-      if(src.startsWith('data:application/octet-stream') || src.startsWith('data:;')){
-        const t = /\.svg$/i.test(f.name) ? 'image/svg+xml' : /\.webp$/i.test(f.name) ? 'image/webp' : /\.gif$/i.test(f.name) ? 'image/gif' : /\.png$/i.test(f.name) ? 'image/png' : 'image/jpeg';
-        src = 'data:' + t + src.slice(src.indexOf(','));
-      }
-      const sz = await A.imgSize(src);
-      out.push(await A.addAsset({id:A.uid(), name:f.name, src, type:f.type||'image', w:sz.w, h:sz.h}));
-    }catch(e){ A.toast('Could not read ' + f.name, true); }
+      const mime = A.OKTYPES.includes(f.type) ? f.type : ({png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', svg:'image/svg+xml', webp:'image/webp', gif:'image/gif'})[ext.toLowerCase()];
+      let src;
+      if(mime === 'image/svg+xml'){ const clean = A.sanitizeSvgText(await f.text()); if(!clean){ errs.push(f.name + ': not a valid SVG file'); continue; } src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(clean))); }
+      else { src = await A.readFile(f); src = 'data:' + mime + ';base64' + src.slice(src.indexOf(',')); }
+      const sz = await A.imgSizeStrict(src); if(!sz){ errs.push(f.name + ': the image is corrupted or cannot be decoded'); continue; }
+      const hash = await A.hashStr(src); const dup = A.assets.find(a => a.hash === hash);
+      if(dup){ if(dup.hidden){ dup.hidden = false; A.idb.put(dup); } dups.push(f.name); out.push(dup); continue; }
+      const fo = A.assetUI.folder; const thumb = await A.makeThumb(src, sz);
+      out.push(await A.addAsset({id:A.uid(), name:A.uniqueAssetName(f.name), src, type:mime, w:sz.w, h:sz.h, bytes:f.size, added:Date.now(), hash, thumb, folder: fo && fo !== 'all' ? fo : ''}));
+    }catch(e){ errs.push(f.name + ': could not be read'); }
   }
+  A.ui && A.ui.assetProgress && A.ui.assetProgress(0, 0);
+  if(errs.length) A.toast(errs.slice(0, 3).join('. ') + (errs.length > 3 ? ' (+' + (errs.length - 3) + ' more)' : ''), true);
+  if(dups.length) A.toast(dups.length === 1 ? dups[0] + ' is already in the library, reusing it' : dups.length + ' files were already in the library, reusing them');
   if(out.length) A.ui && A.ui.renderAssets();
   return out;
 };
@@ -237,7 +306,9 @@ A.commit = function(){
 A.undo = function(){ if(A.hist.idx > 0){ A.hist.idx--; A.loadSnap(); } };
 A.redo = function(){ if(A.hist.idx < A.hist.stack.length - 1){ A.hist.idx++; A.loadSnap(); } };
 A.loadSnap = function(){
-  A.state = JSON.parse(A.hist.stack[A.hist.idx]);
+  A.state = JSON.parse(A.hist.stack[A.hist.idx]); let restored = false;
+  A.walk(A.state.root, n => { if(n.src && n.src.startsWith('asset:')){ const id = n.src.slice(6); if(!A.assetById(id) && A.assetTrash.has(id)){ const t = A.assetTrash.get(id); A.assetTrash.delete(id); A.assets.push(t); A.idb.put(t); restored = true; } } });
+  if(restored && A.ui) A.ui.renderAssets();
   A.sel = A.sel.filter(id => A.find(id));
   A.dirty(); A.refresh(true);
 };
@@ -525,7 +596,7 @@ A.renderOverlay = function(){
 let liveRaf = 0;
 A.live = function(){ if(liveRaf) return; liveRaf = requestAnimationFrame(() => { liveRaf = 0; A.renderCanvas(); A.renderOverlay(); A.ui.renderInspector(); A.ui.renderFloat(); }); };
 A.refresh = function(full){
-  A.renderCanvas(); A.renderOverlay(); A.ui.renderLayers(); A.ui.renderInspector(); A.ui.renderToolbar(); A.ui.renderFloat();
+  A.renderCanvas(); A.renderOverlay(); A.ui.renderLayers(); A.ui.renderInspector(); A.ui.renderToolbar(); A.ui.renderFloat(); A.ui.scheduleAssets();
   if(A.code) A.code.onStateChanged();
 };
 A.setSaveStatus = function(s){
@@ -555,7 +626,7 @@ function snapv(v){ return A.settings.snap ? Math.round(v / A.settings.gridSize) 
 A.addNode = function(type, x, y, w, h, extra){
   const n = A.newNode(type, extra || {});
   if(w && h){ n.w = Math.max(4, w); n.h = Math.max(4, h); if(type === 'line') n.h = n.h < 8 ? Math.max(n.h, 3) : 3; }
-  n.x = x; n.y = y; n.name = A.uniqueName(n.name);
+  n.x = x; n.y = y; n.name = extra && extra.name ? A.uniqueName(n.name) : A.numName(n.name);
   A.state.root.push(n); A.sel = [n.id]; return n;
 };
 A.createAt = async function(type, x, y, w, h){
@@ -892,8 +963,9 @@ A.group = function(){
   const idxs = members.map(m => parentArr.indexOf(m)).filter(i => i >= 0);
   const at = idxs.length ? Math.max(...idxs) : parentArr.length;
   const ordered = members.slice().sort((a, b) => { const fa = A.find(a.id), fb = A.find(b.id); return flatIndex(a) - flatIndex(b); });
+  const gname = A.numName('Group'); /* before members leave the tree, so a nested group never reuses its child's name */
   ordered.forEach(m => { const f = A.find(m.id); f.arr.splice(f.i, 1); });
-  const g = A.newGroup(ordered, A.uniqueName('Group'));
+  const g = A.newGroup(ordered, gname);
   const pos = Math.min(at - (members.length - 1), parentArr.length); parentArr.splice(Math.max(0, pos), 0, g);
   A.sel = [g.id]; A.commit();
 };
@@ -917,6 +989,19 @@ A.order = function(mode){
   });
   A.commit();
 };
+A.moveNodes = function(ids, targetId, pos){
+  const t0 = A.find(targetId); if(!t0) return;
+  let nodes = ids.map(id => A.find(id)).filter(f => f && f.node.id !== targetId && !A.effLocked(f) && !t0.path.some(p => p.id === f.node.id)).map(f => f.node);
+  const set = new Set(nodes.map(n => n.id)); nodes = nodes.filter(n => !A.find(n.id).path.some(p => set.has(p.id)));
+  if(!nodes.length) return; nodes.sort((a, b) => flatIndex(a) - flatIndex(b));
+  nodes.forEach(n => { const f = A.find(n.id); f.arr.splice(f.i, 1); });
+  const t = A.find(targetId);
+  if(pos === 'inside' && t.node.children) t.node.children.push(...nodes);
+  else if(pos === 'above') t.arr.splice(t.i + 1, 0, ...nodes);
+  else t.arr.splice(t.i, 0, ...nodes);
+  A.commit();
+};
+A.setAllVisible = function(v){ let any = false; A.walk(A.state.root, n => { if((n.visible !== false) !== v){ n.visible = v; any = true; } }); if(any) A.commit(); };
 A.toggleLock = function(){ const t = A.topSel(); if(!t.length) return; const v = !t.every(n => n.locked); t.forEach(n => n.locked = v); A.commit(); };
 A.toggleHide = function(){ const t = A.topSel(); if(!t.length) return; const v = !t.every(n => n.visible === false); t.forEach(n => n.visible = v ? false : true); A.commit(); };
 A.nudge = function(dx, dy){
@@ -1020,11 +1105,11 @@ viewport.addEventListener('drop', async e => {
   const files = [...(e.dataTransfer.files || [])];
   if(files.length){
     const added = await A.importFiles(files); let off = 0;
-    for(const a of added){ const k = Math.min(1, 420 / a.w); A.addNode('image', snapv(p.x + off), snapv(p.y + off), a.w * k, a.h * k, {src:'asset:' + a.id, name:a.name.replace(/\.[^.]+$/, '')}); off += 24; }
-    if(added.length) A.commit(); return;
+    const ids = []; for(const a of added){ const k = Math.min(1, 420 / a.w, 420 / a.h); const n = A.addNode('image', snapv(p.x + off), snapv(p.y + off), a.w * k, a.h * k, {src:'asset:' + a.id, name:a.name.replace(/\.[^.]+$/, ''), ar:true}); A.markUsed(a.id); ids.push(n.id); off += 24; }
+    if(added.length){ A.sel = ids; A.commit(); } return;
   }
   const asset = e.dataTransfer.getData('application/x-atelier-asset');
-  if(asset){ const a = A.assetById(asset); if(a){ const k = Math.min(1, 420 / a.w); A.addNode('image', snapv(p.x), snapv(p.y), a.w * k, a.h * k, {src:'asset:' + a.id, name:a.name.replace(/\.[^.]+$/, '')}); A.commit(); } return; }
+  if(asset){ const a = A.assetById(asset); if(a) A.insertAsset(a, p); return; }
   const type = e.dataTransfer.getData('application/x-atelier-type');
   if(type && A.TYPES[type]){ if(type === 'image'){ A.createAt('image', snapv(p.x), snapv(p.y)); } else { const n = A.addNode(type, snapv(p.x), snapv(p.y)); A.commit(); } }
 });
@@ -1080,12 +1165,13 @@ window.addEventListener('keydown', e => { if(e.key === 'Escape' && !menuEl.hidde
 window.addEventListener('blur', ui.closeMenu);
 window.addEventListener('resize', ui.closeMenu);
 
-ui.contextMenu = function(x, y, onEl){
+ui.contextMenu = function(x, y, onEl, opts){
   const sel = A.topSel(), has = sel.length > 0;
   const one = sel.length === 1 ? sel[0] : null;
   const isLocked = n => { const f = A.find(n.id); return !f || A.effLocked(f); };
   const anyLocked = sel.some(n => n.locked), anyHidden = sel.some(n => n.visible === false);
   const items = [];
+  if(opts && opts.layer){ const ln = opts.layer; items.push({label:'Rename', icon:'pencil', kbd:'F2', run:() => { const row = document.querySelector('#layers .layer[data-id="' + ln.id + '"]'); if(row) startRename(row, ln); }}); items.push({label:'Select', icon:'select', run:() => A.select([ln.id])}); items.push({sep:true}); }
   if(has){
     items.push({label: one && A.TYPES[one.type].textual ? 'Edit text' : one && one.type === 'image' ? 'Replace image…' : one && one.type === 'html' ? 'Edit HTML…' : 'Edit properties', icon:'pencil', kbd:'Enter', run: () => {
       if(one && A.TYPES[one.type].textual) A.editText(one.id);
@@ -1144,7 +1230,8 @@ ui.editHtmlDialog = function(n){
   b.querySelector('textarea').value = n.html || '';
   ui.dialog({title:'Edit custom HTML', wide:true, body:b, actions:[{label:'Cancel'},{label:'Apply', primary:true, run:() => { n.html = b.querySelector('textarea').value; A.commit(); }}]});
 };
-ui.pickImage = function(cb, title){
+ui.pickImage = function(cb0, title){
+  const cb = s => { if(s && s.startsWith('asset:')) A.markUsed(s.slice(6)); cb0(s); };
   const b = document.createElement('div');
   b.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn outline" data-a="up">${ic('upload')}Upload from device</button></div>
    <div style="display:flex;gap:8px;margin-top:10px"><input class="in" placeholder="https://example.com/image.png" aria-label="Image URL"><button class="btn primary" data-a="url">Use URL</button></div>
@@ -1239,26 +1326,112 @@ A.PRESETS = [
   {id:'circle', label:'Circle', type:'circle', o:{w:120, h:120, fill:'#7b8bff'}},
   {id:'divider', label:'Divider', type:'line', o:{w:360, h:2, fill:'#d4d4d8', br:1}}
 ];
+
+let assetTimer = null;
+ui.scheduleAssets = function(){ if(!document.querySelector('#pane-assets.active')) return; clearTimeout(assetTimer); assetTimer = setTimeout(ui.renderAssets, 120); };
+ui.assetProgress = function(i, n, name){ const s = $('#asset-status'); if(!s) return; if(!n){ s.hidden = true; s.innerHTML = ''; return; } s.hidden = false; s.innerHTML = `<div class="bar"><i style="width:${Math.round(i / n * 100)}%"></i></div><span>Uploading ${i} of ${n}: ${A.esc(name)}</span>`; };
+const fmtBytes = b => !b ? '' : b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(b < 10240 ? 1 : 0) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
+function assetBytes(a){ if(a.bytes) return a.bytes; const m = /^data:[^,]*;base64,(.*)$/.exec(a.src || ''); return m ? Math.round(m[1].length * 0.75) : 0; }
+function filteredAssets(use){
+  const u = A.assetUI; let list = A.visibleAssets();
+  if(u.folder === '') list = list.filter(a => !a.folder); else if(u.folder !== 'all') list = list.filter(a => a.folder === u.folder);
+  if(u.type !== 'all') list = list.filter(a => A.assetExt(a) === u.type);
+  if(u.show === 'fav') list = list.filter(a => a.fav);
+  if(u.show === 'recent') list = list.filter(a => a.used);
+  if(u.show === 'unused') list = list.filter(a => !use.get(a.id));
+  if(u.q){ const q = u.q.toLowerCase(); list = list.filter(a => a.name.toLowerCase().includes(q) || (a.tags || '').toLowerCase().includes(q)); }
+  const by = {added:(a, b) => (b.added || 0) - (a.added || 0), oldest:(a, b) => (a.added || 0) - (b.added || 0), name:(a, b) => a.name.localeCompare(b.name, undefined, {numeric:true}), nameDesc:(a, b) => b.name.localeCompare(a.name, undefined, {numeric:true}), size:(a, b) => assetBytes(b) - assetBytes(a), used:(a, b) => (b.used || 0) - (a.used || 0)};
+  list.sort(u.show === 'recent' && u.sort === 'added' ? by.used : by[u.sort] || by.added); return list;
+}
+const thumbQueue = []; let thumbRun = false;
+async function runThumbs(){ if(thumbRun) return; thumbRun = true;
+  while(thumbQueue.length){ const a = thumbQueue.shift(); if(a.thumb !== undefined) continue; const sz = {w:a.w, h:a.h}; a.thumb = await A.makeThumb(a.src, sz); A.idb.put(a); document.querySelectorAll('.asset[data-id="' + a.id + '"] img.th').forEach(im => { if(a.thumb) im.src = a.thumb; }); await new Promise(r => setTimeout(r, 0)); }
+  thumbRun = false; }
+function renderFolders(){
+  const u = A.assetUI, host = $('#asset-folders'); if(!host) return; const names = new Set(A.folders); A.assets.forEach(a => { if(a.folder) names.add(a.folder); }); A.folders = [...names]; 
+  const chip = (f, label) => `<button class="chip${u.folder === f ? ' on' : ''}" data-f="${A.escAttr(f)}" aria-pressed="${u.folder === f}">${A.esc(label)}</button>`;
+  host.innerHTML = chip('all', 'All') + chip('', 'Unfiled') + A.folders.map(f => chip(f, f)).join('') + `<button class="chip add" id="folder-new" aria-label="New folder" data-tip="New folder">${ic('plus')}</button>` + (u.folder !== 'all' && u.folder !== '' ? `<button class="chip add" id="folder-ren" aria-label="Rename folder" data-tip="Rename folder">${ic('pencil')}</button><button class="chip add" id="folder-del" aria-label="Delete folder" data-tip="Delete folder">${ic('trash')}</button>` : '');
+}
+function folderNameOk(v, except){ v = (v || '').replace(/\s+/g, ' ').trim().slice(0, 40); if(!v){ ui.toast('Folder name cannot be empty', true); return null; } if(A.folders.some(f => f.toLowerCase() === v.toLowerCase() && f !== except)){ ui.toast('A folder with that name already exists', true); return null; } return v; }
 ui.renderAssets = function(){
-  const g = $('#asset-grid'); if(!g) return; g.innerHTML = '';
-  if(!A.assets.length){ g.innerHTML = '<div class="empty" style="grid-column:1/-1">No assets yet. Upload an image or add one from a URL.</div>'; return; }
-  A.assets.forEach(a => {
-    const used = A.assetUsed(a.id); const d = document.createElement('div'); d.className = 'asset'; d.draggable = true; d.tabIndex = 0; d.setAttribute('role', 'button'); d.setAttribute('aria-label', 'Asset ' + a.name + (used ? ', in use' : ''));
-    d.innerHTML = `<img alt="" src="${A.escAttr(a.src)}">${used ? '<span class="used">In use</span>' : ''}<span class="an">${A.esc(a.name)}</span><button class="ad" aria-label="Delete ${A.escAttr(a.name)}" data-tip="${used ? 'In use' : 'Delete asset'}" ${used ? 'disabled' : ''}>${ic('trash')}</button>`;
+  const u = A.assetUI, g = $('#asset-grid'); if(!g) return; clearTimeout(assetTimer);
+  const q = $('#asset-q'); if(q && document.activeElement !== q) q.value = u.q;
+  ['asset-filter:type', 'asset-show:show', 'asset-sort:sort'].forEach(x => { const [id, k] = x.split(':'); const e = $('#' + id); if(e) e.value = u[k]; });
+  const vt = $('#asset-view'); if(vt){ vt.setAttribute('aria-pressed', u.view === 'list'); vt.setAttribute('data-tip', u.view === 'list' ? 'Grid view' : 'List view'); }
+  renderFolders();
+  const use = A.usageMap(), all = A.visibleAssets(), list = filteredAssets(use);
+  const cnt = $('#asset-count'); if(cnt) cnt.textContent = list.length === all.length ? all.length + ' asset' + (all.length === 1 ? '' : 's') : list.length + ' of ' + all.length;
+  g.className = 'asset-grid' + (u.view === 'list' ? ' list' : ''); g.innerHTML = '';
+  if(!list.length){ g.innerHTML = '<div class="empty" style="grid-column:1/-1">' + (all.length ? 'No assets match these filters.' : 'No assets yet. Upload images, drop files here, or add one from a URL.') + '</div>'; renderPreview(use); return; }
+  list.slice(0, u.limit).forEach(a => {
+    const n = use.get(a.id) || 0; const d = document.createElement('div'); d.className = 'asset' + (u.sel === a.id ? ' sel' : ''); d.dataset.id = a.id; d.draggable = true; d.tabIndex = 0; d.setAttribute('role', 'button'); d.setAttribute('aria-label', 'Asset ' + a.name + (n ? ', in use' : '')); d.setAttribute('aria-pressed', u.sel === a.id);
+    const th = a.thumb || (a.thumb === undefined && a.src.startsWith('data:') && (a.w > 200 || a.h > 200) ? '' : a.src);
+    if(a.thumb === undefined && a.src.startsWith('data:image/') && !/svg/.test(a.src.slice(0, 20)) && (a.w > 200 || a.h > 200)){ thumbQueue.push(a); }
+    d.innerHTML = `<img class="th" alt="" loading="lazy" decoding="async" ${th ? `src="${A.escAttr(th)}"` : `src="${A.escAttr(a.src)}"`}>${n ? '<span class="used">In use</span>' : ''}<button class="af${a.fav ? ' on' : ''}" aria-label="${a.fav ? 'Remove from favorites' : 'Add to favorites'}" aria-pressed="${!!a.fav}" data-tip="Favorite">${ic('check')}</button><span class="an">${A.esc(a.name)}</span><span class="am">${A.assetExt(a).toUpperCase()} · ${a.w}×${a.h}${assetBytes(a) ? ' · ' + fmtBytes(assetBytes(a)) : ''}</span><button class="ad" aria-label="Delete ${A.escAttr(a.name)}" data-tip="Delete asset">${ic('trash')}</button>`;
     d.addEventListener('dragstart', e => { e.dataTransfer.setData('application/x-atelier-asset', a.id); e.dataTransfer.effectAllowed = 'copy'; });
-    const insert = () => { const c = A.centerOfView(); const k = Math.min(1, 420 / a.w); A.addNode('image', Math.round(c.x - a.w*k/2), Math.round(c.y - a.h*k/2), a.w*k, a.h*k, {src:'asset:' + a.id, name:a.name.replace(/\.[^.]+$/, '')}); A.commit(); };
-    d.addEventListener('dblclick', insert); d.addEventListener('keydown', e => { if(e.key === 'Enter') insert(); });
-    d.querySelector('.ad').onclick = async e => { e.stopPropagation(); await A.removeAsset(a.id); ui.renderAssets(); ui.toast('Asset deleted'); };
+    d.addEventListener('click', e => { if(e.target.closest('.ad')){ e.stopPropagation(); ui.askDeleteAssets([a.id]); return; } if(e.target.closest('.af')){ e.stopPropagation(); a.fav = !a.fav; A.idb.put(a); ui.renderAssets(); return; } u.sel = a.id; g.querySelectorAll('.asset.sel').forEach(x => { x.classList.remove('sel'); x.setAttribute('aria-pressed', 'false'); }); d.classList.add('sel'); d.setAttribute('aria-pressed', 'true'); renderPreview(use); });
+    d.addEventListener('dblclick', e => { if(e.target.closest('button')) return; A.insertAsset(a); });
+    d.addEventListener('keydown', e => { if(e.key === 'Enter'){ A.insertAsset(a); } if(e.key === ' '){ e.preventDefault(); d.click(); } if(e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); ui.askDeleteAssets([a.id]); } });
     g.appendChild(d);
   });
+  if(list.length > u.limit){ const m = document.createElement('button'); m.className = 'btn outline'; m.style.gridColumn = '1/-1'; m.textContent = 'Show more (' + (list.length - u.limit) + ')'; m.onclick = () => { u.limit += 120; ui.renderAssets(); }; g.appendChild(m); }
+  renderPreview(use); runThumbs();
 };
+function renderPreview(use){
+  const u = A.assetUI, host = $('#asset-preview'); if(!host) return; const a = u.sel && A.assetById(u.sel);
+  if(!a || a.hidden){ host.hidden = true; host.innerHTML = ''; return; }
+  const n = (use || A.usageMap()).get(a.id) || 0; const t = A.selLeaves(); const one = t.length === 1 && t[0].type === 'image' && !A.effLocked(A.find(t[0].id)) ? t[0] : null;
+  host.hidden = false;
+  host.innerHTML = `<div class="pv-img"><img alt="" src="${A.escAttr(a.src)}"></div><div class="pv-meta"><b title="${A.escAttr(a.name)}">${A.esc(a.name)}</b><span>${A.assetExt(a).toUpperCase()} · ${a.w}×${a.h}${assetBytes(a) ? ' · ' + fmtBytes(assetBytes(a)) : ''}</span><span>${n ? 'Used ' + n + (n === 1 ? ' time' : ' times') + ' on the canvas' : 'Not used on the canvas'}${a.volatile ? ' · session only' : ''}</span></div>
+   <div class="pv-act"><button class="btn primary sm" data-p="ins">Insert</button><button class="btn outline sm" data-p="rep" ${one ? '' : 'disabled'} data-tip="${one ? 'Swap the selected image for this asset' : 'Select one image element first'}">Replace selected</button><button class="btn outline sm" data-p="ren">Rename</button><button class="btn outline sm danger" data-p="del">Delete</button></div>
+   <label class="fld"><select aria-label="Move to folder"><option value="">Unfiled</option>${A.folders.map(f => `<option value="${A.escAttr(f)}">${A.esc(f)}</option>`).join('')}</select></label>
+   <label class="fld"><input type="text" placeholder="Tags, comma separated" aria-label="Asset tags" value="${A.escAttr(a.tags || '')}"></label>`;
+  host.querySelector('select').value = a.folder || '';
+  host.querySelector('select').onchange = e => { a.folder = e.target.value; A.idb.put(a); ui.renderAssets(); };
+  host.querySelector('input').onchange = e => { a.tags = e.target.value.slice(0, 120); A.idb.put(a); };
+  host.querySelector('input').onkeydown = e => e.stopPropagation();
+  host.querySelector('[data-p=ins]').onclick = () => A.insertAsset(a);
+  host.querySelector('[data-p=rep]').onclick = () => { const tt = A.selLeaves(); if(tt.length !== 1 || tt[0].type !== 'image'){ ui.toast('Select one image element on the canvas first', true); return; } tt[0].src = 'asset:' + a.id; A.markUsed(a.id); A.commit(); ui.toast('Image replaced'); };
+  host.querySelector('[data-p=ren]').onclick = () => ui.promptText('Rename asset', a.name, v => { v = (v || '').replace(/\s+/g, ' ').trim().slice(0, 80); if(!v){ ui.toast('Asset name cannot be empty', true); return; } if(A.assets.some(o => o !== a && o.name.toLowerCase() === v.toLowerCase())){ ui.toast('Another asset already has that name', true); return; } a.name = v; A.idb.put(a); ui.renderAssets(); }, 'Asset name');
+  host.querySelector('[data-p=del]').onclick = () => ui.askDeleteAssets([a.id]);
+}
+ui.askDeleteAssets = function(ids){
+  const use = A.usageMap(); const inUse = ids.filter(id => use.get(id)); const names = ids.map(id => (A.assetById(id) || {}).name).filter(Boolean);
+  const txt = (ids.length === 1 ? '"' + names[0] + '" will be removed from the library.' : ids.length + ' assets will be removed from the library.') + (inUse.length ? ' ' + inUse.length + ' of them ' + (inUse.length === 1 ? 'is' : 'are') + ' used on the canvas. Those elements keep their image and stay intact.' : ' Nothing on the canvas uses them.');
+  ui.confirm('Delete ' + (ids.length === 1 ? 'asset' : ids.length + ' assets'), txt, 'Delete', async () => { await A.deleteAssets(ids); ui.toast(ids.length === 1 ? 'Asset deleted' : ids.length + ' assets deleted'); }, true);
+};
+ui.cleanUnused = function(){
+  const use = A.usageMap(); const unused = A.visibleAssets().filter(a => !use.get(a.id)); if(!unused.length){ ui.toast('No unused assets'); return; }
+  ui.askDeleteAssets(unused.map(a => a.id));
+};
+function bindAssetTools(){
+  const u = A.assetUI; let qt = null;
+  $('#asset-q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { u.q = e.target.value.trim(); u.limit = 120; ui.renderAssets(); }, 120); });
+  $('#asset-filter').onchange = e => { u.type = e.target.value; u.limit = 120; ui.renderAssets(); };
+  $('#asset-show').onchange = e => { u.show = e.target.value; u.limit = 120; ui.renderAssets(); };
+  $('#asset-sort').onchange = e => { u.sort = e.target.value; ui.renderAssets(); };
+  $('#asset-view').onclick = () => { u.view = u.view === 'list' ? 'grid' : 'list'; try{ localStorage.setItem('atelier.assetview', u.view); }catch(e){} ui.renderAssets(); };
+  try{ u.view = localStorage.getItem('atelier.assetview') === 'list' ? 'list' : 'grid'; }catch(e){}
+  $('#asset-folders').addEventListener('click', e => { const b = e.target.closest('button'); if(!b) return;
+    if(b.id === 'folder-new'){ ui.promptText('New folder', '', v => { v = folderNameOk(v); if(!v) return; A.folders.push(v); A.saveFolders(); u.folder = v; ui.renderAssets(); }, 'Folder name'); return; }
+    if(b.id === 'folder-ren'){ const old = u.folder; ui.promptText('Rename folder', old, v => { v = folderNameOk(v, old); if(!v) return; A.folders = A.folders.map(f => f === old ? v : f); A.assets.forEach(a => { if(a.folder === old){ a.folder = v; A.idb.put(a); } }); A.saveFolders(); u.folder = v; ui.renderAssets(); }, 'Folder name'); return; }
+    if(b.id === 'folder-del'){ const old = u.folder; ui.confirm('Delete folder', 'The folder "' + old + '" is removed. Its assets move to Unfiled and are not deleted.', 'Delete folder', () => { A.assets.forEach(a => { if(a.folder === old){ a.folder = ''; A.idb.put(a); } }); A.folders = A.folders.filter(f => f !== old); A.saveFolders(); u.folder = 'all'; ui.renderAssets(); ui.toast('Folder deleted'); }, true); return; }
+    if(b.dataset.f !== undefined){ u.folder = b.dataset.f; u.limit = 120; ui.renderAssets(); } });
+  const pane = $('#pane-assets');
+  ['dragenter', 'dragover'].forEach(ev => pane.addEventListener(ev, e => { if([...(e.dataTransfer.types || [])].includes('Files')){ e.preventDefault(); pane.classList.add('dropping'); } }));
+  pane.addEventListener('dragleave', e => { if(!pane.contains(e.relatedTarget)) pane.classList.remove('dropping'); });
+  pane.addEventListener('drop', async e => { const files = [...(e.dataTransfer.files || [])]; pane.classList.remove('dropping'); if(!files.length) return; e.preventDefault(); const added = await A.importFiles(files); if(added.length) ui.toast(added.length + ' asset' + (added.length > 1 ? 's' : '') + ' added'); });
+}
+
+ui.bindAssetTools = bindAssetTools;
 
 /* layers */
 let dragId = null, expanded = new Set();
 ui.renderLayerActions = function(){
   const bar = $('#layer-actions'); const sel = A.topSel();
-  const defs = [['group','Group','group',A.group,sel.length < 2],['ungroup','Ungroup','ungroup',A.ungroup,!sel.some(n => n.children)],['duplicate','Duplicate','duplicate',A.duplicate,!sel.length],['trash','Delete','trash',A.deleteSel,!sel.length]];
-  bar.innerHTML = ''; defs.forEach(d => { const b = document.createElement('button'); b.className = 'btn sm' + (d[0] === 'trash' ? ' danger' : ''); b.setAttribute('data-tip', d[1]); b.setAttribute('aria-label', d[1]); b.innerHTML = ic(d[0]) + d[1]; b.disabled = d[4]; b.onclick = d[3]; bar.appendChild(b); });
+  const defs = [['group','Group','group',A.group,sel.length < 2],['ungroup','Ungroup','ungroup',A.ungroup,!sel.some(n => n.children)],['duplicate','Duplicate','duplicate',A.duplicate,!sel.length],['trash','Delete','trash',A.deleteSel,!sel.length],
+    ['lock','Lock / unlock selected','lock',A.toggleLock,!sel.length,1],['eye-off','Hide / show selected','eye-off',A.toggleHide,!sel.length,1],['eye','Show all layers','eye',() => A.setAllVisible(true),!A.state.root.length,1],['grid','Hide all layers','eye-off',() => A.setAllVisible(false),!A.state.root.length,1]];
+  bar.innerHTML = ''; defs.forEach(d => { const b = document.createElement('button'); b.className = 'btn sm' + (d[0] === 'trash' ? ' danger' : '') + (d[5] ? ' icon-only' : ''); b.setAttribute('data-tip', d[1]); b.setAttribute('aria-label', d[1]); b.dataset.act = d[1]; b.innerHTML = ic(d[2]) + (d[5] ? (d[1] === 'Hide all layers' ? '<span class="mini">all</span>' : d[1] === 'Show all layers' ? '<span class="mini">all</span>' : '') : d[1]); b.disabled = d[4]; b.onclick = d[3]; bar.appendChild(b); });
 };
 ui.renderLayers = function(){
   ui.renderLayerActions();
@@ -1273,7 +1446,7 @@ ui.renderLayers = function(){
       row.className = 'layer' + (selSet.has(n.id) ? ' selected' : '') + (n.visible === false ? ' hidden-l' : '');
       row.style.paddingLeft = (depth * 14 + 2) + 'px'; row.dataset.id = n.id; row.draggable = true; row.setAttribute('role', 'treeitem'); row.setAttribute('aria-selected', selSet.has(n.id)); row.setAttribute('aria-label', n.name);
       row.tabIndex = 0;
-      row.innerHTML = `<span class="grip">${ic('grip')}</span><button class="twist ${isG ? (open ? 'open' : '') : 'none'}" aria-label="${open ? 'Collapse' : 'Expand'} group" tabindex="-1">${ic('chevron')}</button>${ic(A.TYPES[n.type].icon, 'ti')}<span class="nm">${A.esc(n.name)}</span>
+      row.innerHTML = `<span class="grip">${ic('grip')}</span><button class="twist ${isG ? (open ? 'open' : '') : 'none'}" aria-label="${open ? 'Collapse' : 'Expand'} group" tabindex="-1">${ic('chevron')}</button>${n.type === 'image' && A.srcThumb(n.src) ? `<img class="ti thumb" alt="" loading="lazy" decoding="async" src="${A.escAttr(A.srcThumb(n.src))}">` : ic(A.TYPES[n.type].icon, 'ti')}<span class="nm">${A.esc(n.name)}</span>
        <button class="la act" data-a="dup" data-tip="Duplicate" aria-label="Duplicate layer">${ic('duplicate')}</button><button class="la act" data-a="del" data-tip="Delete" aria-label="Delete layer">${ic('trash')}</button>
        <button class="la ${n.locked ? 'on' : 'act'}" data-a="lock" data-tip="${n.locked ? 'Unlock' : 'Lock'}" aria-label="${n.locked ? 'Unlock' : 'Lock'} layer" aria-pressed="${!!n.locked}">${ic(n.locked ? 'lock' : 'unlock')}</button>
        <button class="la ${n.visible === false ? 'on' : ''}" data-a="vis" data-tip="${n.visible === false ? 'Show' : 'Hide'}" aria-label="${n.visible === false ? 'Show' : 'Hide'} layer" aria-pressed="${n.visible === false}">${ic(n.visible === false ? 'eye-off' : 'eye')}</button>`;
@@ -1285,9 +1458,11 @@ ui.renderLayers = function(){
           else if(a === 'lock'){ n.locked = !n.locked; A.commit(); }
           else if(a === 'dup'){ A.sel = [id]; A.duplicate(); }
           else if(a === 'del'){ A.sel = [id]; A.deleteSel(); } return; }
+        if(e.detail >= 2 && !e.shiftKey && !e.ctrlKey && !e.metaKey){ /* the row is rebuilt on every selection change, so a native dblclick can land on a detached node: use the click count instead */
+          if(!A.sel.includes(id)) A.select([id]); const live = host.querySelector('.layer[data-id="' + id + '"]'); if(live && live.querySelector('.nm')) startRename(live, n); return; }
         if(e.shiftKey || e.ctrlKey || e.metaKey) A.select([id], true); else A.select([id]);
       });
-      row.addEventListener('dblclick', e => { if(e.target.closest('button')) return; startRename(row, n); });
+      row.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); if(!A.sel.includes(n.id)) A.select([n.id]); ui.contextMenu(e.clientX, e.clientY, true, {layer:n}); });
       row.addEventListener('keydown', e => { if(e.key === 'Enter' && e.target === row){ A.select([n.id]); } if(e.key === 'F2'){ startRename(row, n); } if(e.key === ' ' && e.target === row){ e.preventDefault(); A.select([n.id]); } });
       row.addEventListener('dragstart', e => { dragId = n.id; row.classList.add('dragging'); e.dataTransfer.setData('text/plain', n.id); e.dataTransfer.effectAllowed = 'move'; });
       row.addEventListener('dragend', () => { dragId = null; $$('.layer').forEach(r => r.classList.remove('dragging', 'drop-above', 'drop-below', 'drop-inside')); });
@@ -1295,7 +1470,7 @@ ui.renderLayers = function(){
         const r = row.getBoundingClientRect(), y = (e.clientY - r.top) / r.height; const z = isG && y > .28 && y < .72 ? 'inside' : y < .5 ? 'above' : 'below';
         row.classList.remove('drop-above', 'drop-below', 'drop-inside'); row.classList.add('drop-' + z); row.dataset.z = z; });
       row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below', 'drop-inside'));
-      row.addEventListener('drop', e => { e.preventDefault(); const z = row.dataset.z; row.classList.remove('drop-above', 'drop-below', 'drop-inside'); if(dragId && z){ if(z === 'inside') expanded.add(n.id); A.moveNode(dragId, n.id, z); } });
+      row.addEventListener('drop', e => { e.preventDefault(); const z = row.dataset.z; row.classList.remove('drop-above', 'drop-below', 'drop-inside'); if(dragId && z){ if(z === 'inside') expanded.add(n.id); const ids = A.sel.includes(dragId) && A.sel.length > 1 ? A.sel.slice() : [dragId]; A.moveNodes(ids, n.id, z); } });
       host.appendChild(row);
       if(isG && open) draw(n.children, depth + 1);
     }
@@ -1303,11 +1478,12 @@ ui.renderLayers = function(){
   // auto-expand ancestors of selected nodes
   A.sel.forEach(id => { const f = A.find(id); if(f) f.path.forEach(p => expanded.add(p.id)); });
   draw(A.state.root, 0);
+  const se = host.querySelector('.layer.selected'); if(se && se.scrollIntoView) se.scrollIntoView({block:'nearest'});
 };
 function startRename(row, n){
-  const nm = row.querySelector('.nm'); const inp = document.createElement('input'); inp.className = 'nm-input'; inp.value = n.name; inp.setAttribute('aria-label', 'Layer name');
+  const nm = row.querySelector('.nm'); const inp = document.createElement('input'); inp.className = 'nm-input'; inp.maxLength = 60; inp.value = n.name; inp.setAttribute('aria-label', 'Layer name');
   nm.replaceWith(inp); inp.focus(); inp.select();
-  const done = ok => { if(inp._d) return; inp._d = true; if(ok && inp.value.trim()){ n.name = inp.value.trim(); A.commit(); } else ui.renderLayers(); };
+  const done = ok => { if(inp._d) return; inp._d = true; try{ inp.blur(); }catch(e){} const v = inp.value.replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); if(ok && v){ if(v !== n.name){ n.name = v; A.commit(); } else ui.renderLayers(); } else { if(ok) ui.toast('A layer name cannot be empty', true); ui.renderLayers(); } };
   inp.addEventListener('keydown', e => { e.stopPropagation(); if(e.key === 'Enter') done(true); if(e.key === 'Escape') done(false); });
   inp.addEventListener('blur', () => done(true)); inp.addEventListener('pointerdown', e => e.stopPropagation()); inp.addEventListener('dblclick', e => e.stopPropagation());
 }
@@ -1504,7 +1680,7 @@ function buildInspector(){
   s = section('image', 'Image');
   s.appendChild(row('Fit', selectField('fit', [['cover', 'Fill (crop)'], ['contain', 'Fit inside'], ['fill', 'Stretch'], ['none', 'Original size'], ['scale-down', 'Shrink only']], 'Image fit')));
   s.appendChild(row('Crop X', slider('px', {min:0, max:100, aria:'Crop position X', unit:'%'}))); s.appendChild(row('Crop Y', slider('py', {min:0, max:100, aria:'Crop position Y', unit:'%'})));
-  const rb = document.createElement('button'); rb.className = 'btn outline'; rb.innerHTML = ic('image') + 'Replace image…'; rb.onclick = () => { const n = targets()[0]; ui.pickImage(src => { n.src = src; const q = A.sizeOfSrc(src); q.then(sz => { if(n.ar){ n.h = A.round(n.w * sz.h / sz.w); } A.commit(); }); }, 'Replace image'); };
+  const rb = document.createElement('button'); rb.className = 'btn outline'; rb.innerHTML = ic('image') + 'Replace image…'; rb.onclick = () => { const n = targets()[0]; ui.pickImage(src => { n.src = src; A.commit(); }, 'Replace image'); };
   const rr = row('', rb); s.appendChild(rr);
   const alt = document.createElement('label'); alt.className = 'fld'; alt.innerHTML = '<input type="text" placeholder="Alt text" aria-label="Alt text">'; INS.fields.alt = {el:alt.querySelector('input'), type:'text', prop:'alt'};
   alt.querySelector('input').addEventListener('input', e => applyProp('alt', e.target.value, false)); alt.querySelector('input').addEventListener('change', e => applyProp('alt', e.target.value, true));
@@ -1955,15 +2131,15 @@ $('#scrim').onclick = () => { document.body.classList.remove('lp-open', 'rp-open
 $('#fb-grid').onclick = ui.toggleGrid; $('#fb-snap').onclick = ui.toggleSnap;
 $('#fb-front').onclick = () => A.order('front'); $('#fb-fwd').onclick = () => A.order('fwd'); $('#fb-bwd').onclick = () => A.order('bwd'); $('#fb-back').onclick = () => A.order('back');
 $$('.tab').forEach(t => t.onclick = () => ui.showTab(t.dataset.tab));
+ui.bindAssetTools();
 $('#asset-upload').onclick = () => ui.pickFiles(async f => { const a = await A.importFiles(f); if(a.length) ui.toast(a.length + ' asset' + (a.length > 1 ? 's' : '') + ' added'); });
 $('#asset-url').onclick = () => ui.promptText('Add image from URL', '', async u => {
   if(!/^https?:\/\//i.test(u)){ ui.toast('Enter a full http(s) URL', true); return; }
-  const sz = await A.imgSize(u); await A.addAsset({id:A.uid(), name:u.split('/').pop().split('?')[0] || 'remote-image', src:u, type:'image', w:sz.w, h:sz.h}); ui.renderAssets(); ui.toast('Image added to library');
+  if(A.assets.some(a => a.src === u && !a.hidden)){ ui.toast('That URL is already in the library'); return; }
+  const sz = await A.imgSizeStrict(u); if(!sz){ ui.toast('That URL could not be loaded as an image (it may be blocked or not an image)', true); return; }
+  await A.addAsset({id:A.uid(), name:A.uniqueAssetName(u.split('/').pop().split('?')[0] || 'remote-image'), src:u, type:'image', w:sz.w, h:sz.h, added:Date.now(), folder:(A.assetUI.folder && A.assetUI.folder !== 'all') ? A.assetUI.folder : ''}); ui.renderAssets(); ui.toast('Image added to library');
 }, 'Image URL');
-$('#asset-clean').onclick = async () => {
-  const unused = A.assets.filter(a => !A.assetUsed(a.id)); if(!unused.length){ ui.toast('No unused assets'); return; }
-  for(const a of unused) await A.removeAsset(a.id); ui.renderAssets(); ui.toast('Removed ' + unused.length + ' unused asset' + (unused.length > 1 ? 's' : ''));
-};
+$('#asset-clean').onclick = () => ui.cleanUnused();
 document.addEventListener('fullscreenchange', () => setTimeout(() => A.fit(), 120));
 window.addEventListener('beforeunload', () => { if(A.state) A.saveNow(); });
 
@@ -1975,9 +2151,10 @@ window.addEventListener('beforeunload', () => { if(A.state) A.saveNow(); });
   document.body.classList.toggle('lp-open', small ? false : A.settings.lp !== false);
   document.body.classList.toggle('rp-open', small ? false : A.settings.rp !== false);
   A.assets = await A.idb.all(); A.assets.forEach(a => A.assetFile(a));
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
   if(saved && !(saved.root.length === 0 && false)){ A.state = saved; A.histReset(); }
   else { A.state = await buildExample(); A.histReset(); A.saveNow(); }
-  ui.renderTools(); ui.renderInsert(); ui.renderAssets(); A.setSaveStatus('saved');
+  A.gcAssets(); ui.renderTools(); ui.renderInsert(); ui.renderAssets(); A.setSaveStatus('saved');
   A.refresh(true); A.fit(); A.applyView();
   const readyFit = () => A.fit(); setTimeout(readyFit, 60);
   if(!A.idb.ok) ui.toast('IndexedDB is unavailable. Uploaded assets will not persist after refresh.', true);
