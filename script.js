@@ -69,7 +69,7 @@ A.newGroup = (children, name) => ({id:A.uid(), type:'group', name:name||'Group',
 /* ---------- state ---------- */
 A.state = {name:'Untitled project', artboard:{w:1280,h:800,bg:'#ffffff',name:'Artboard'}, canvasBg:'', root:[]};
 A.sel = [];
-A.settings = {theme:'dark', grid:false, snap:false, gridSize:8, lp:true, rp:true, railExp:false};
+A.settings = {theme:'dark', grid:false, snap:false, guides:true, gridSize:8, lp:true, rp:true, railExp:false};
 A.assets = [];   // {id,name,file,src,type,w,h}
 A.tool = 'select';
 
@@ -367,6 +367,21 @@ A.fit = function(){
   const z = A.clamp(Math.min((r.width - pad*2) / ab.w, (r.height - pad*2 - 40) / ab.h), 0.1, 2);
   A.view.zoom = z; A.view.x = (r.width - ab.w * z) / 2; A.view.y = (r.height - ab.h * z) / 2 - 10; A.applyView();
 };
+A.zoomRect = function(r, maxZ){
+  const vr = viewport.getBoundingClientRect(), pad = vr.width < 600 ? 24 : 70;
+  const z = A.clamp(Math.min((vr.width - pad*2) / Math.max(r.w, 1), (vr.height - pad*2 - 40) / Math.max(r.h, 1)), 0.1, maxZ || 4);
+  A.view.zoom = z; A.view.x = (vr.width - r.w * z) / 2 - r.x * z; A.view.y = (vr.height - r.h * z) / 2 - r.y * z; A.applyView();
+};
+A.fitScreen = function(){
+  const ab = A.state.artboard, c = A.bbox(A.state.root); let r = {x:0, y:0, w:ab.w, h:ab.h};
+  if(c){ const x1 = Math.min(0, c.x), y1 = Math.min(0, c.y), x2 = Math.max(ab.w, c.x + c.w), y2 = Math.max(ab.h, c.y + c.h); r = {x:x1, y:y1, w:x2 - x1, h:y2 - y1}; }
+  A.zoomRect(r, 2);
+};
+A.zoomToSel = function(){
+  const t = A.topSel(); const bb = t.length ? A.bbox(t) : null;
+  if(!bb){ A.ui.toast('Select something to zoom to'); return; }
+  A.zoomRect(bb, 4);
+};
 A.toWorld = function(cx, cy){
   const r = viewport.getBoundingClientRect(), v = A.view;
   return {x: (cx - r.left - v.x) / v.zoom, y: (cy - r.top - v.y) / v.zoom};
@@ -435,6 +450,13 @@ function box(x, y, w, h, rot, cls){
 A.renderOverlay = function(){
   overlay.innerHTML = '';
   if(A.drawGhost){ const g = A.drawGhost; box(g.x, g.y, g.w, g.h, 0, 'ghost'); }
+  if(A.guides){
+    A.guides.lines.forEach(l => { const d = document.createElement('div'); d.className = 'guide ' + l.axis;
+      d.style.cssText = l.axis === 'v' ? `left:${l.pos}px;top:${l.a}px;height:${l.b - l.a}px` : `top:${l.pos}px;left:${l.a}px;width:${l.b - l.a}px`; overlay.appendChild(d); });
+    A.guides.gaps.forEach(g => { const d = document.createElement('div'); d.className = 'gap ' + g.axis;
+      d.style.cssText = g.axis === 'h' ? `left:${g.x}px;top:${g.y}px;width:${g.len}px` : `left:${g.x}px;top:${g.y}px;height:${g.len}px`;
+      const t = document.createElement('span'); t.textContent = Math.round(g.len); d.appendChild(t); overlay.appendChild(d); });
+  }
   const tops = A.topSel(); if(!tops.length || A.editing) return;
   const leaves = A.selLeaves();
   const locked = tops.every(n => { const f = A.find(n.id); return A.effLocked(f); });
@@ -447,18 +469,19 @@ A.renderOverlay = function(){
     const bb = A.bbox(tops); if(!bb) return; b = box(bb.x, bb.y, bb.w, bb.h, 0, locked ? 'lockedbox' : '');
   }
   const tag = document.createElement('div'); tag.className = 'size-tag';
-  const sz = single ? leaves[0] : A.bbox(tops); tag.textContent = Math.round(sz.w) + ' × ' + Math.round(sz.h);
+  const sz = single ? leaves[0] : A.bbox(tops); tag.textContent = A.rotTag != null ? Math.round(A.rotTag) + '°' : Math.round(sz.w) + ' × ' + Math.round(sz.h);
   b.appendChild(tag);
   if(locked) return;
   HANDLES.forEach(([k, fx, fy]) => { const h = document.createElement('div'); h.className = 'hnd'; h.dataset.h = k; h.style.left = fx*100 + '%'; h.style.top = fy*100 + '%'; b.appendChild(h); });
-  if(single){
+  {
     const l = document.createElement('div'); l.className = 'rot-line'; l.style.cssText = 'top:calc(var(--z)*-26px);height:calc(var(--z)*26px)'; b.appendChild(l);
     const h = document.createElement('div'); h.className = 'hnd rot'; h.dataset.h = 'rot'; h.style.left = '50%'; h.style.top = 'calc(var(--z)*-26px)'; b.appendChild(h);
   }
 };
 
 /* ---------- refresh ---------- */
-A.live = function(){ A.renderCanvas(); A.renderOverlay(); A.ui.renderInspector(); A.ui.renderFloat(); };
+let liveRaf = 0;
+A.live = function(){ if(liveRaf) return; liveRaf = requestAnimationFrame(() => { liveRaf = 0; A.renderCanvas(); A.renderOverlay(); A.ui.renderInspector(); A.ui.renderFloat(); }); };
 A.refresh = function(full){
   A.renderCanvas(); A.renderOverlay(); A.ui.renderLayers(); A.ui.renderInspector(); A.ui.renderToolbar(); A.ui.renderFloat();
   if(A.code) A.code.onStateChanged();
@@ -503,6 +526,45 @@ async function sizeOfSrc(src){ const s = A.resolveSrc(src); return s ? await A.i
 A.sizeOfSrc = sizeOfSrc;
 A.centerOfView = function(){ const r = viewport.getBoundingClientRect(); return A.toWorld(r.left + r.width/2, r.top + r.height/2); };
 
+/* ---------- smart guides and snapping ---------- */
+A.guides = null; A.rotTag = null;
+const isLockedNode = n => { const f = A.find(n.id); return !f || A.effLocked(f); };
+function snapTargets(excl){
+  const ab = A.state.artboard, abb = {x:0, y:0, w:ab.w, h:ab.h};
+  const xs = [{v:0, b:abb}, {v:ab.w/2, b:abb}, {v:ab.w, b:abb}], ys = [{v:0, b:abb}, {v:ab.h/2, b:abb}, {v:ab.h, b:abb}], boxes = [];
+  A.walk(A.state.root, n => {
+    if(n.children || excl.has(n.id)) return; const f = A.find(n.id); if(!f || !A.effVisible(f)) return;
+    const b = A.rotBounds(n); boxes.push(b);
+    xs.push({v:b.x, b}, {v:b.x + b.w/2, b}, {v:b.x + b.w, b}); ys.push({v:b.y, b}, {v:b.y + b.h/2, b}, {v:b.y + b.h, b});
+  });
+  return {xs, ys, boxes};
+}
+function snapAxis(vals, tg, thr){
+  let best = null;
+  vals.forEach(v => tg.forEach(t => { const d = t.v - v; if(Math.abs(d) <= thr && (best === null || Math.abs(d) < Math.abs(best) - 1e-6)) best = d; }));
+  return best;
+}
+const guidesOn = e => A.settings.guides && !e.altKey;
+function makeGuides(mb, tg){
+  const lines = [], gaps = [], eps = 0.6;
+  [mb.x, mb.x + mb.w/2, mb.x + mb.w].forEach(v => tg.xs.forEach(t => { if(Math.abs(t.v - v) < eps){
+    lines.push({axis:'v', pos:t.v, a:Math.min(mb.y, t.b.y), b:Math.max(mb.y + mb.h, t.b.y + t.b.h)}); } }));
+  [mb.y, mb.y + mb.h/2, mb.y + mb.h].forEach(v => tg.ys.forEach(t => { if(Math.abs(t.v - v) < eps){
+    lines.push({axis:'h', pos:t.v, a:Math.min(mb.x, t.b.x), b:Math.max(mb.x + mb.w, t.b.x + t.b.w)}); } }));
+  const best = {};
+  tg.boxes.forEach(b => {
+    const oy = Math.min(mb.y + mb.h, b.y + b.h) - Math.max(mb.y, b.y), ox = Math.min(mb.x + mb.w, b.x + b.w) - Math.max(mb.x, b.x);
+    if(oy > 0){ const my = Math.max(mb.y, b.y) + oy/2;
+      if(b.x >= mb.x + mb.w){ const gp = b.x - (mb.x + mb.w); if(!best.r || gp < best.r.len) best.r = {axis:'h', x:mb.x + mb.w, y:my, len:gp}; }
+      if(b.x + b.w <= mb.x){ const gp = mb.x - (b.x + b.w); if(!best.l || gp < best.l.len) best.l = {axis:'h', x:b.x + b.w, y:my, len:gp}; } }
+    if(ox > 0){ const mx = Math.max(mb.x, b.x) + ox/2;
+      if(b.y >= mb.y + mb.h){ const gp = b.y - (mb.y + mb.h); if(!best.b || gp < best.b.len) best.b = {axis:'v', x:mx, y:mb.y + mb.h, len:gp}; }
+      if(b.y + b.h <= mb.y){ const gp = mb.y - (b.y + b.h); if(!best.t || gp < best.t.len) best.t = {axis:'v', x:mx, y:b.y + b.h, len:gp}; } }
+  });
+  Object.values(best).forEach(g => { if(g.len > 0.5) gaps.push(g); });
+  return (lines.length || gaps.length) ? {lines, gaps} : null;
+}
+
 /* ---------- pointer interactions ---------- */
 const ptrs = new Map(); let gesture = null, spaceDown = false;
 A.spaceDown = () => spaceDown;
@@ -526,7 +588,7 @@ viewport.addEventListener('pointerdown', e => {
   const dom = e.target.closest('.el');
   if(dom){
     const id = dom.dataset.id; const target = (e.ctrlKey || e.metaKey) ? id : A.outerGroup(id);
-    if(e.shiftKey){ A.select([target], true); }
+    if(e.shiftKey || e.ctrlKey || e.metaKey){ A.select([target], true); }
     else if(!A.sel.includes(target) && !A.sel.some(s => { const f = A.find(id); return f && f.path.some(pp => pp.id === s); }) && A.sel.indexOf(id) < 0) A.select([target]);
     startMove(e); return;
   }
@@ -539,22 +601,31 @@ function capture(e){ try{ viewport.setPointerCapture(e.pointerId); }catch(_){} }
 function startMove(e){
   const tops = A.topSel(); if(!tops.length) return;
   const p = A.toWorld(e.clientX, e.clientY);
-  const orig = new Map(); tops.forEach(t => A.leaves(t).forEach(l => orig.set(l.id, {x:l.x, y:l.y, l})));
-  gesture = {kind:'move', start:p, orig, bb:A.bbox(tops), moved:false, cx:e.clientX, cy:e.clientY}; capture(e);
+  const orig = new Map(); tops.forEach(t => A.leaves(t).forEach(l => { if(!isLockedNode(l)) orig.set(l.id, {x:l.x, y:l.y, l}); }));
+  if(!orig.size) return;
+  const mv = tops.filter(t => A.leaves(t).some(l => orig.has(l.id)));
+  gesture = {kind:'move', start:p, orig, bb:A.bbox(mv), tg:snapTargets(new Set(orig.keys())), moved:false, cx:e.clientX, cy:e.clientY}; capture(e);
 }
 function startHandle(e, h){
   const tops = A.topSel(); const leaves = A.selLeaves(); if(!tops.length) return;
   const p = A.toWorld(e.clientX, e.clientY);
   const single = leaves.length === 1 && tops.length === 1 && !tops[0].children;
+  const free = leaves.filter(l => !isLockedNode(l)); if(!free.length) return;
   if(h === 'rot'){
-    const n = leaves[0]; gesture = {kind:'rot', n, cx:n.x + n.w/2, cy:n.y + n.h/2, moved:false}; capture(e); e.preventDefault(); return;
+    if(single){ const n = leaves[0]; gesture = {kind:'rot', n, cx:n.x + n.w/2, cy:n.y + n.h/2, moved:false}; }
+    else {
+      const bb = A.bbox(tops), cx = bb.x + bb.w/2, cy = bb.y + bb.h/2; const orig = new Map();
+      free.forEach(l => orig.set(l.id, {cx:l.x + l.w/2, cy:l.y + l.h/2, rot:l.rot || 0, l}));
+      gesture = {kind:'rotN', cx, cy, a0:Math.atan2(p.y - cy, p.x - cx), orig, moved:false};
+    }
+    capture(e); e.preventDefault(); return;
   }
   if(single){
     const n = leaves[0];
-    gesture = {kind:'resize1', h, n, start:p, o:{x:n.x,y:n.y,w:n.w,h:n.h}, moved:false};
+    gesture = {kind:'resize1', h, n, start:p, o:{x:n.x,y:n.y,w:n.w,h:n.h}, tg:snapTargets(new Set([n.id])), moved:false};
   } else {
-    const bb = A.bbox(tops); const orig = new Map(); leaves.forEach(l => orig.set(l.id, {x:l.x,y:l.y,w:l.w,h:l.h,l}));
-    gesture = {kind:'resizeN', h, bb, start:p, orig, moved:false};
+    const bb = A.bbox(tops); const orig = new Map(); free.forEach(l => orig.set(l.id, {x:l.x,y:l.y,w:l.w,h:l.h,l}));
+    gesture = {kind:'resizeN', h, bb, start:p, orig, tg:snapTargets(new Set(orig.keys())), moved:false};
   }
   capture(e); e.preventDefault();
 }
@@ -586,7 +657,7 @@ viewport.addEventListener('pointermove', e => {
       const a = A.toWorld(Math.min(g.start.x, e.clientX), Math.min(g.start.y, e.clientY)), b = A.toWorld(Math.max(g.start.x, e.clientX), Math.max(g.start.y, e.clientY));
       const hit = new Set(g.base);
       A.state.root.forEach(top => { const f = A.find(top.id); if(A.effLocked(f) || !A.effVisible(f)) return;
-        const bb = A.bbox([top]); if(bb && bb.x < b.x && bb.x + bb.w > a.x && bb.y < b.y && bb.y + bb.h > a.y) hit.add(top.id); });
+        const bb = A.bbox([top]); if(!bb) return; const ok = e.altKey ? (bb.x >= a.x && bb.y >= a.y && bb.x + bb.w <= b.x && bb.y + bb.h <= b.y) : (bb.x < b.x && bb.x + bb.w > a.x && bb.y < b.y && bb.y + bb.h > a.y); if(ok) hit.add(top.id); });
       A.sel = [...hit]; A.renderOverlay(); A.ui.renderLayers(); A.ui.renderInspector();
     }
     return;
@@ -605,36 +676,63 @@ viewport.addEventListener('pointermove', e => {
     if(!g.moved && Math.hypot(e.clientX - g.cx, e.clientY - g.cy) < 3) return;
     g.moved = true;
     if(shift && g.axisLock !== false){ if(Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-    if(A.settings.snap){ dx = snapv(g.bb.x + dx) - g.bb.x; dy = snapv(g.bb.y + dy) - g.bb.y; }
+    const bb = g.bb, thr = 6 / A.view.zoom, gOn = guidesOn(e); let gx = null, gy = null;
+    if(gOn){
+      gx = snapAxis([bb.x + dx, bb.x + dx + bb.w/2, bb.x + dx + bb.w], g.tg.xs, thr);
+      gy = snapAxis([bb.y + dy, bb.y + dy + bb.h/2, bb.y + dy + bb.h], g.tg.ys, thr);
+    }
+    if(gx !== null) dx += gx; else if(A.settings.snap && !e.altKey) dx = snapv(bb.x + dx) - bb.x;
+    if(gy !== null) dy += gy; else if(A.settings.snap && !e.altKey) dy = snapv(bb.y + dy) - bb.y;
     g.orig.forEach(o => { o.l.x = A.round(o.x + dx); o.l.y = A.round(o.y + dy); });
+    A.guides = gOn ? makeGuides({x:bb.x + dx, y:bb.y + dy, w:bb.w, h:bb.h}, g.tg) : null;
     A.live(); return;
   }
   if(g.kind === 'rot'){
     let a = Math.atan2(p.y - g.cy, p.x - g.cx) * 180 / Math.PI + 90;
     if(shift) a = Math.round(a / 15) * 15; a = ((a % 360) + 540) % 360 - 180;
-    g.n.rot = A.round(a, 1); g.moved = true; A.live(); return;
+    g.n.rot = A.round(a, 1); A.rotTag = g.n.rot; g.moved = true; A.live(); return;
+  }
+  if(g.kind === 'rotN'){
+    let d = (Math.atan2(p.y - g.cy, p.x - g.cx) - g.a0) * 180 / Math.PI; d = ((d % 360) + 540) % 360 - 180;
+    if(shift) d = Math.round(d / 15) * 15;
+    const rd = d * Math.PI / 180, c = Math.cos(rd), s = Math.sin(rd);
+    g.orig.forEach(o => { const vx = o.cx - g.cx, vy = o.cy - g.cy, nx = g.cx + vx * c - vy * s, ny = g.cy + vx * s + vy * c;
+      o.l.x = A.round(nx - o.l.w/2); o.l.y = A.round(ny - o.l.h/2); o.l.rot = A.round(((o.rot + d) % 360 + 540) % 360 - 180, 1); });
+    A.rotTag = d; g.moved = true; A.live(); return;
   }
   if(g.kind === 'resize1'){
     const n = g.n, o = g.o, th = n.rot * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
     const dx = p.x - g.start.x, dy = p.y - g.start.y;
-    const lx = dx * c + dy * s, ly = -dx * s + dy * c; // delta in local axes
+    let lx = dx * c + dy * s, ly = -dx * s + dy * c; // delta in local axes
     const hx = g.h.includes('e') ? 1 : g.h.includes('w') ? -1 : 0, hy = g.h.includes('s') ? 1 : g.h.includes('n') ? -1 : 0;
+    const gOn = guidesOn(e), edgeSnap = gOn && !n.rot && !shift && !n.ar, thr = 6 / A.view.zoom;
+    if(edgeSnap){
+      if(hx){ const d = snapAxis([hx === 1 ? o.x + o.w + lx : o.x + lx], g.tg.xs, thr); if(d !== null) lx += d; }
+      if(hy){ const d = snapAxis([hy === 1 ? o.y + o.h + ly : o.y + ly], g.tg.ys, thr); if(d !== null) ly += d; }
+    }
     let w = o.w + hx * lx, h = o.h + hy * ly;
     const lock = (n.ar || shift) && hx && hy;
     if(lock){ const r = o.w / o.h; if(Math.abs(w / o.w) > Math.abs(h / o.h)) h = w / r; else w = h * r; }
     else if(n.ar && (hx || hy)){ const r = o.w / o.h; if(hx) h = w / r; else w = h * r; }
-    w = Math.max(4, snapv(w)); h = Math.max(n.type === 'line' ? 1 : 4, snapv(h));
+    const sg = edgeSnap && (hx || hy) ? false : A.settings.snap && !e.altKey;
+    w = Math.max(4, sg ? snapv(w) : w); h = Math.max(n.type === 'line' ? 1 : 4, sg ? snapv(h) : h);
     if(lock || (n.ar && (hx || hy))){ /* keep ratio after snapping */ }
     const dw = w - o.w, dh = h - o.h;
     const lcx = hx * dw / 2, lcy = hy * dh / 2;
     const ocx = o.x + o.w / 2, ocy = o.y + o.h / 2;
     const ncx = ocx + lcx * c - lcy * s, ncy = ocy + lcx * s + lcy * c;
     n.w = A.round(w); n.h = A.round(h); n.x = A.round(ncx - w / 2); n.y = A.round(ncy - h / 2);
+    A.guides = gOn && !n.rot ? makeGuides({x:n.x, y:n.y, w:n.w, h:n.h}, g.tg) : null;
     g.moved = true; A.live(); return;
   }
   if(g.kind === 'resizeN'){
-    const bb = g.bb, dx = p.x - g.start.x, dy = p.y - g.start.y;
+    const bb = g.bb; let dx = p.x - g.start.x, dy = p.y - g.start.y;
     const hx = g.h.includes('e') ? 1 : g.h.includes('w') ? -1 : 0, hy = g.h.includes('s') ? 1 : g.h.includes('n') ? -1 : 0;
+    const gOn = guidesOn(e), thr = 6 / A.view.zoom;
+    if(gOn && !shift){
+      if(hx){ const d = snapAxis([hx === 1 ? bb.x + bb.w + dx : bb.x + dx], g.tg.xs, thr); if(d !== null) dx += d; }
+      if(hy){ const d = snapAxis([hy === 1 ? bb.y + bb.h + dy : bb.y + dy], g.tg.ys, thr); if(d !== null) dy += d; }
+    }
     let w = Math.max(8, bb.w + hx * dx), h = Math.max(8, bb.h + hy * dy);
     if(shift && hx && hy){ const r = bb.w / bb.h; if(w / bb.w > h / bb.h) h = w / r; else w = h * r; }
     const sx = hx ? w / bb.w : 1, sy = hy ? h / bb.h : 1;
@@ -643,6 +741,7 @@ viewport.addEventListener('pointermove', e => {
       const l = o.l; l.x = A.round(ax + (o.x - ax) * sx); l.y = A.round(ay + (o.y - ay) * sy);
       l.w = A.round(Math.max(1, o.w * sx)); l.h = A.round(Math.max(1, o.h * sy));
     });
+    A.guides = gOn ? makeGuides({x:hx === -1 ? bb.x + bb.w - w : bb.x, y:hy === -1 ? bb.y + bb.h - h : bb.y, w, h}, g.tg) : null;
     g.moved = true; A.live(); return;
   }
 });
@@ -650,8 +749,8 @@ function endGesture(e){
   ptrs.delete(e.pointerId);
   const g = gesture; if(!g) return;
   if(g.kind === 'pinch'){ if(ptrs.size < 2){ gesture = null; } return; }
-  gesture = null; viewport.classList.remove('panning');
-  if(g.kind === 'move' || g.kind === 'rot' || g.kind === 'resize1' || g.kind === 'resizeN'){ if(g.moved) A.commit(); else A.renderOverlay(); return; }
+  gesture = null; viewport.classList.remove('panning'); A.guides = null; A.rotTag = null;
+  if(g.kind === 'move' || g.kind === 'rot' || g.kind === 'rotN' || g.kind === 'resize1' || g.kind === 'resizeN'){ if(g.moved) A.commit(); else A.renderOverlay(); return; }
   if(g.kind === 'marquee'){ $('#marquee').hidden = true; A.renderOverlay(); return; }
   if(g.kind === 'draw'){
     const r = g.rect; A.drawGhost = null;
@@ -665,6 +764,17 @@ function endGesture(e){
 }
 viewport.addEventListener('pointerup', endGesture);
 viewport.addEventListener('pointercancel', endGesture);
+window.addEventListener('blur', () => { if(gesture && gesture.kind !== 'pinch'){ ptrs.clear(); endGesture({pointerId:-1}); } });
+viewport.addEventListener('mousedown', e => { if(e.button === 1) e.preventDefault(); });
+viewport.addEventListener('auxclick', e => { if(e.button === 1) e.preventDefault(); });
+function cancelGesture(){
+  const g = gesture; if(!g) return false;
+  if(['move','rot','rotN','resize1','resizeN'].includes(g.kind)){ gesture = null; A.guides = null; A.rotTag = null; A.loadSnap(); return true; }
+  if(g.kind === 'marquee'){ gesture = null; $('#marquee').hidden = true; A.sel = g.base; A.renderOverlay(); A.ui.renderLayers(); A.ui.renderInspector(); return true; }
+  if(g.kind === 'draw'){ gesture = null; A.drawGhost = null; A.renderOverlay(); return true; }
+  if(g.kind === 'pan'){ gesture = null; viewport.classList.remove('panning'); return true; }
+  return false;
+}
 
 viewport.addEventListener('wheel', e => {
   e.preventDefault();
@@ -673,7 +783,9 @@ viewport.addEventListener('wheel', e => {
 }, {passive:false});
 
 viewport.addEventListener('dblclick', e => {
-  const dom = e.target.closest('.el'); if(!dom) return;
+  /* pointer capture retargets dblclick to the viewport, so hit-test by position */
+  const hit = e.target.closest('.el') ? e.target : document.elementFromPoint(e.clientX, e.clientY);
+  const dom = hit && hit.closest ? hit.closest('.el') : null; if(!dom) return;
   const f = A.find(dom.dataset.id); if(!f) return;
   if(A.TYPES[f.node.type].textual && !A.effLocked(f)){ A.select([f.node.id]); A.editText(f.node.id); }
   else if(f.path.length){ A.select([f.node.id]); }
@@ -721,9 +833,12 @@ A.duplicate = function(){
   A.sel = ids; A.commit();
 };
 A.deleteSel = function(){
-  const tops = A.topSel(); if(!tops.length) return;
+  const all = A.topSel(); if(!all.length) return;
+  const tops = all.filter(t => !isLockedNode(t));
+  if(!tops.length){ A.ui.toast('Locked layers cannot be deleted. Unlock them first.', true); return; }
+  if(tops.length < all.length) A.ui.toast('Skipped ' + (all.length - tops.length) + ' locked layer(s)');
   tops.forEach(t => { const f = A.find(t.id); if(f) f.arr.splice(f.i, 1); });
-  A.sel = []; A.commit();
+  A.sel = A.sel.filter(id => A.find(id)); A.commit();
 };
 A.selectAll = function(){ A.select(A.state.root.map(n => n.id)); };
 A.group = function(){
@@ -804,6 +919,7 @@ window.addEventListener('keydown', e => {
   if(e.code === 'Space' && !isTyping(e)){ if(!spaceDown){ spaceDown = true; viewport.classList.add('hand'); } e.preventDefault(); return; }
   if(isTyping(e) || A.editing) return;
   if(document.querySelector('.dlg-back')) return;
+  if(e.key === 'Escape' && cancelGesture()){ e.preventDefault(); return; }
   if(!$('#preview-layer').hidden) { if(e.key === 'Escape') A.ui.closePreview(); return; }
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   const codeMode = A.mode === 'code';
@@ -834,7 +950,9 @@ window.addEventListener('keydown', e => {
   if(e.key === 'Enter'){ const t = A.topSel(); if(t.length === 1 && A.TYPES[t[0].type].textual){ e.preventDefault(); A.editText(t[0].id); } return; }
   if(e.key === 'Escape'){ if(A.tool !== 'select') A.setTool('select'); else A.select([]); return; }
   if(e.key === '?' ){ A.ui.shortcutsDialog(); return; }
-  if(e.shiftKey && e.key === '1'){ A.fit(); return; }
+  if(e.shiftKey && e.code === 'Digit1'){ A.fit(); return; }
+  if(e.shiftKey && e.code === 'Digit2'){ A.zoomToSel(); return; }
+  if(e.shiftKey && e.code === 'Digit3'){ A.fitScreen(); return; }
   if(e.shiftKey && k === 'f'){ A.ui.toggleFullscreen(); return; }
   const map = {v:'select', h:'hand', t:'text', i:'image', s:'shape', r:'rect', o:'circle', l:'line', b:'button', f:'frame'};
   if(map[k] && !e.shiftKey && !e.altKey){ A.setTool(map[k]); }
@@ -898,7 +1016,7 @@ ui.menu = function(items, x, y, anchor){
     menuEl.appendChild(b);
   });
   menuEl.hidden = false;
-  const r = menuEl.getBoundingClientRect();
+  const r = {width:menuEl.offsetWidth, height:menuEl.offsetHeight};
   if(anchor){ const a = anchor.getBoundingClientRect(); x = Math.min(a.left, innerWidth - r.width - 8); y = a.bottom + 6; if(a.left + r.width > innerWidth - 8) x = a.right - r.width; }
   x = A.clamp(x, 8, innerWidth - r.width - 8); y = A.clamp(y, 8, innerHeight - r.height - 8);
   menuEl.style.left = x + 'px'; menuEl.style.top = y + 'px';
@@ -912,6 +1030,7 @@ window.addEventListener('resize', ui.closeMenu);
 ui.contextMenu = function(x, y, onEl){
   const sel = A.topSel(), has = sel.length > 0;
   const one = sel.length === 1 ? sel[0] : null;
+  const isLocked = n => { const f = A.find(n.id); return !f || A.effLocked(f); };
   const anyLocked = sel.some(n => n.locked), anyHidden = sel.some(n => n.visible === false);
   const items = [];
   if(has){
@@ -929,12 +1048,14 @@ ui.contextMenu = function(x, y, onEl){
     items.push({label:'Group', icon:'group', kbd:'Ctrl+G', disabled:sel.length < 2, run:A.group});
     items.push({label:'Ungroup', icon:'ungroup', kbd:'Ctrl+Shift+G', disabled:!sel.some(n => n.children), run:A.ungroup});
     items.push({sep:true});
+    items.push({label:'Bring forward', icon:'front', kbd:'Ctrl+]', run:() => A.order('fwd')});
+    items.push({label:'Send backward', icon:'back', kbd:'Ctrl+[', run:() => A.order('bwd')});
     items.push({label:'Bring to front', icon:'front', kbd:'Ctrl+Shift+]', run:() => A.order('front')});
     items.push({label:'Send to back', icon:'back', kbd:'Ctrl+Shift+[', run:() => A.order('back')});
     items.push({sep:true});
     items.push({label: anyLocked ? 'Unlock' : 'Lock', icon: anyLocked ? 'unlock' : 'lock', kbd:'Ctrl+Shift+L', run:A.toggleLock});
     items.push({label: anyHidden ? 'Show' : 'Hide', icon: anyHidden ? 'eye' : 'eye-off', kbd:'Ctrl+Shift+H', run:A.toggleHide});
-    items.push({label:'Delete', icon:'trash', kbd:'Del', danger:true, run:A.deleteSel});
+    items.push({label:'Delete', icon:'trash', kbd:'Del', danger:true, disabled:sel.every(n => isLocked(n)), run:A.deleteSel});
   } else { items.push({sep:true}); items.push({label:'Select all', icon:'select', kbd:'Ctrl+A', run:A.selectAll}); }
   ui.menu(items, x, y);
 };
@@ -992,7 +1113,7 @@ ui.shortcutsDialog = function(){
   const rows = [['Tools',''],['Select / Hand / Text','V · H · T'],['Image / Shape / Rectangle','I · S · R'],['Circle / Line / Button / Frame','O · L · B · F'],['Pan','Space + drag'],
    ['Edit',''],['Copy / Paste / Duplicate','Ctrl+C · V · D'],['Undo / Redo','Ctrl+Z · Ctrl+Shift+Z'],['Select all','Ctrl+A'],['Delete','Del / Backspace'],['Nudge / Nudge 10','Arrows · Shift+Arrows'],
    ['Group / Ungroup','Ctrl+G · Ctrl+Shift+G'],['Forward / Backward','Ctrl+] · Ctrl+['],['To front / To back','Ctrl+Shift+] · [ '],['Edit text','Enter / double-click'],
-   ['View',''],['Zoom in / out / 100%','Ctrl+= · Ctrl+- · Ctrl+0'],['Fit canvas','Shift+1'],['Grid / Snap','Ctrl+\' · Ctrl+;'],['Preview','Ctrl+P'],['Save now','Ctrl+S'],['Fullscreen','Shift+F']];
+   ['View',''],['Zoom in / out / 100%','Ctrl+= · Ctrl+- · Ctrl+0'],['Fit artboard / Zoom to selection / Fit to screen','Shift+1 · 2 · 3'],['Hold Alt while dragging','No snapping'],['Cancel drag / resize / rotate','Esc'],['Marquee: fully inside only','Alt + drag'],['Grid / Snap','Ctrl+\' · Ctrl+;'],['Preview','Ctrl+P'],['Save now','Ctrl+S'],['Fullscreen','Shift+F']];
   const b = document.createElement('div'); b.className = 'kbd-table';
   rows.forEach(r => { if(!r[1]){ b.innerHTML += `<div class="kbd-h">${A.esc(r[0])}</div>`; } else b.innerHTML += `<span>${A.esc(r[0])}</span><span>${A.esc(r[1])}</span>`; });
   ui.dialog({title:'Keyboard shortcuts', body:b, actions:[{label:'Done', primary:true}]});
@@ -1653,7 +1774,7 @@ $('#btn-zoom-in').onclick = () => A.setZoom(A.view.zoom * 1.2);
 $('#btn-zoom-out').onclick = () => A.setZoom(A.view.zoom / 1.2);
 $('#btn-fit').onclick = () => A.fit();
 $('#btn-zoom').onclick = e => ui.menu([{label:'Zoom in', icon:'plus', kbd:'Ctrl +', run:() => A.setZoom(A.view.zoom * 1.2)}, {label:'Zoom out', icon:'minus', kbd:'Ctrl -', run:() => A.setZoom(A.view.zoom / 1.2)}, {sep:true},
-  ...[0.25, 0.5, 0.75, 1, 1.5, 2].map(z => ({label:Math.round(z * 100) + '%', checked:Math.abs(A.view.zoom - z) < 0.01, run:() => A.setZoom(z)})), {sep:true}, {label:'Fit canvas', icon:'fit', kbd:'Shift 1', run:() => A.fit()}], 0, 0, e.currentTarget);
+  ...[0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4].map(z => ({label:Math.round(z * 100) + '%', checked:Math.abs(A.view.zoom - z) < 0.01, run:() => A.setZoom(z)})), {sep:true}, {label:'Fit artboard', icon:'fit', kbd:'Shift 1', run:() => A.fit()}, {label:'Fit to screen (all content)', icon:'fit', kbd:'Shift 3', run:() => A.fitScreen()}, {label:'Zoom to selection', icon:'fit', kbd:'Shift 2', disabled:!A.sel.length, run:() => A.zoomToSel()}], 0, 0, e.currentTarget);
 $('#project-name').onclick = () => {
   const btn = $('#project-name'); if(btn.dataset.editing) return;
   const i = document.createElement('input'); i.className = 'project-name-input'; i.value = A.state.name; i.setAttribute('aria-label', 'Project name');
@@ -1680,6 +1801,7 @@ $('#btn-settings').onclick = e => ui.menu([
   {label:'Light theme', icon: A.settings.theme === 'dark' ? 'sun' : 'moon', run:() => ui.setTheme(A.settings.theme === 'dark' ? 'light' : 'dark')},
   {label:'Show grid', checked:A.settings.grid, kbd:"Ctrl+'", run:ui.toggleGrid},
   {label:'Snap to grid', checked:A.settings.snap, kbd:'Ctrl+;', run:ui.toggleSnap},
+  {label:'Smart guides and snapping', checked:A.settings.guides, run:() => { A.settings.guides = !A.settings.guides; A.saveSettings(); ui.toast('Smart guides ' + (A.settings.guides ? 'on' : 'off')); }},
   {label:'Fullscreen', icon:'fullscreen', kbd:'Shift+F', run:ui.toggleFullscreen},
   {sep:true},
   {label:'Load example project', icon:'layout', run:() => ui.confirm('Load example project', 'This replaces the current canvas. You can undo it afterwards.', 'Load example', async () => { const keep = A.state; const ex = await buildExample(); A.state = ex; A.sel = []; A.commit(); A.fit(); })},
