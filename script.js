@@ -18,8 +18,36 @@ A.FONTS = [
   ['Inter, system-ui, sans-serif','Sans (system)'],['Arial, Helvetica, sans-serif','Arial'],['"Helvetica Neue", Helvetica, Arial, sans-serif','Helvetica'],
   ['Verdana, Geneva, sans-serif','Verdana'],['"Trebuchet MS", sans-serif','Trebuchet'],['Georgia, serif','Georgia'],
   ['"Times New Roman", Times, serif','Times'],['"Palatino Linotype", Palatino, serif','Palatino'],
-  ['"Courier New", Courier, monospace','Courier'],['ui-monospace, Menlo, Consolas, monospace','Monospace'],['Impact, Haettenschweiler, sans-serif','Impact'],['"Comic Sans MS", cursive','Comic Sans']
+  ['"Courier New", Courier, monospace','Courier'],['ui-monospace, Menlo, Consolas, monospace','Monospace'],['Impact, Haettenschweiler, sans-serif','Impact'],['"Comic Sans MS", cursive','Comic Sans'],
+  ['Poppins, system-ui, sans-serif','Poppins (web)'],['Roboto, Arial, sans-serif','Roboto (web)'],['"Open Sans", Arial, sans-serif','Open Sans (web)'],
+  ['Montserrat, Arial, sans-serif','Montserrat (web)'],['Lato, Arial, sans-serif','Lato (web)'],['"Playfair Display", Georgia, serif','Playfair Display (web)'],
+  ['Merriweather, Georgia, serif','Merriweather (web)'],['Cairo, Tahoma, sans-serif','Cairo (web, Arabic)'],['Tajawal, Tahoma, sans-serif','Tajawal (web, Arabic)']
 ];
+A.WEBFONTS = {Poppins:'Poppins:wght@300;400;500;600;700;800',Roboto:'Roboto:wght@300;400;500;700;900','Open Sans':'Open+Sans:wght@300;400;600;700;800',Montserrat:'Montserrat:wght@300;400;500;600;700;800',Lato:'Lato:wght@300;400;700;900','Playfair Display':'Playfair+Display:wght@400;500;600;700;800',Merriweather:'Merriweather:wght@300;400;700;900',Cairo:'Cairo:wght@300;400;600;700;800',Tajawal:'Tajawal:wght@300;400;500;700;800'};
+A.TSTYLES = {heading:{fs:48,fw:'700',lh:1.1,ls:-1}, subheading:{fs:28,fw:'600',lh:1.25,ls:-0.3}, paragraph:{fs:16,fw:'400',lh:1.55,ls:0}, body:{fs:16,fw:'400',lh:1.4,ls:0}, small:{fs:13,fw:'400',lh:1.4,ls:0}, caption:{fs:12,fw:'500',lh:1.3,ls:0.3}};
+A.fontUrl = function(){
+  const used = new Set(); A.walk(A.state.root, n => { if(n.children || !A.TYPES[n.type].textual) return; const f = String(n.ff||'').split(',')[0].replace(/["']/g,'').trim(); if(A.WEBFONTS[f]) used.add(f); });
+  if(!used.size) return '';
+  return 'https://fonts.googleapis.com/css2?' + [...used].sort().map(f => 'family=' + A.WEBFONTS[f]).join('&') + '&display=swap';
+};
+A.ensureFonts = function(){
+  const u = A.fontUrl(); let l = document.getElementById('gf-link');
+  if(!u){ if(l) l.remove(); return; }
+  if(!l){ l = document.createElement('link'); l.id = 'gf-link'; l.rel = 'stylesheet'; document.head.appendChild(l); }
+  if(l.getAttribute('href') !== u) l.setAttribute('href', u);
+};
+A.safeHref = function(h){ h = String(h||'').trim(); if(!h) return ''; if(/^(https?:|mailto:|tel:|#|\/|\.\/|\.\.\/)/i.test(h)) return h; if(/^[a-z][a-z0-9+.-]*:/i.test(h)) return null; return h; };
+A.polyClip = function(n){ n = Math.max(3, Math.min(24, Math.round(n)||5)); const pts = []; for(let i=0;i<n;i++){ const a = 2*Math.PI*i/n; pts.push((Math.round((50+50*Math.sin(a))*10)/10)+'% '+(Math.round((50-50*Math.cos(a))*10)/10)+'%'); } return 'polygon(' + pts.join(', ') + ')'; };
+A.tagOf = function(n){
+  if(n.type === 'button') return n.href ? 'a' : 'button';
+  if(n.type === 'heading') return n.ts === 'subheading' ? 'h3' : 'h2';
+  if(n.type === 'text') return n.ts === 'heading' ? 'h2' : n.ts === 'subheading' ? 'h3' : n.ts === 'paragraph' ? 'p' : 'div';
+  if(n.type === 'paragraph') return n.ts === 'heading' ? 'h2' : n.ts === 'subheading' ? 'h3' : 'p';
+  return A.TYPES[n.type].tag;
+};
+A.PALETTE = ['#111111','#444444','#888888','#cccccc','#ffffff','#ef4444','#f97316','#f2b84b','#4fd18b','#14b8a6','#3b82f6','#7b8bff','#8b5cf6','#ec4899','#fef3c7','#e0e7ff'];
+A.recent = (()=>{ try{ return JSON.parse(localStorage.getItem('atelier.recent')||'[]').slice(0,10); }catch(e){ return []; } })();
+A.pushRecent = function(c){ c = String(c||'').trim(); if(!c || c === 'transparent') return; A.recent = [c, ...A.recent.filter(x => x.toLowerCase() !== c.toLowerCase())].slice(0, 10); try{ localStorage.setItem('atelier.recent', JSON.stringify(A.recent)); }catch(e){} };
 A.SHAPES = {
   none:'', triangle:'polygon(50% 0%, 0% 100%, 100% 100%)', diamond:'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)',
   hexagon:'polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)',
@@ -33,6 +61,8 @@ A.TYPES = {
   image:{label:'Image',icon:'image',tag:'img'},
   rect:{label:'Rectangle',icon:'rect',tag:'div'},
   circle:{label:'Circle',icon:'circle',tag:'div'},
+  ellipse:{label:'Ellipse',icon:'circle',tag:'div'},
+  polygon:{label:'Polygon',icon:'shape',tag:'div'},
   line:{label:'Line',icon:'line',tag:'div'},
   shape:{label:'Shape',icon:'shape',tag:'div'},
   button:{label:'Button',icon:'button',tag:'button',textual:true},
@@ -45,20 +75,22 @@ A.TYPES = {
 /* ---------- node factory ---------- */
 A.newNode = function(type, o={}){
   const n = {id:A.uid(), type, name:A.TYPES[type].label, visible:true, locked:false, x:0,y:0,w:160,h:100,rot:0,
-    fill:'', opacity:1, bc:'#000000', bw:0, br:0, sh:{x:0,y:0,b:0,c:'rgba(0,0,0,0.35)'}, blur:0, clip:'', ar:false};
+    fill:'', opacity:1, bc:'#000000', bw:0, bs:'solid', br:0, sh:{x:0,y:0,b:0,c:'rgba(0,0,0,0.35)'}, blur:0, clip:'', ar:false};
   const textual = A.TYPES[type].textual;
-  if(textual){ Object.assign(n,{text:'',ff:A.FONTS[0][0],fs:16,fw:'400',lh:1.4,ls:0,ta:'left',color:'#111111',td:'none',italic:false}); }
+  if(textual){ Object.assign(n,{text:'',ff:A.FONTS[0][0],fs:16,fw:'400',lh:1.4,ls:0,ta:'left',color:'#111111',td:'none',italic:false,tt:'none',va:'top',wrap:true,ts:'custom'}); }
   switch(type){
-    case 'text': Object.assign(n,{w:220,h:34,text:'Text'}); break;
-    case 'heading': Object.assign(n,{w:420,h:64,text:'Heading',fs:48,fw:'700',lh:1.1,ls:-1}); break;
-    case 'paragraph': Object.assign(n,{w:360,h:96,text:'Write a paragraph. Double-click to edit the text directly on the canvas.',fs:16,color:'#444444',lh:1.55}); break;
-    case 'button': Object.assign(n,{w:160,h:46,text:'Button',fill:'#111111',color:'#ffffff',fw:'600',fs:15,br:10,ta:'center',lh:1.2}); break;
+    case 'text': Object.assign(n,{w:220,h:34,text:'Text',ts:'body'}); break;
+    case 'heading': Object.assign(n,{w:420,h:64,text:'Heading',ts:'heading',fs:48,fw:'700',lh:1.1,ls:-1}); break;
+    case 'paragraph': Object.assign(n,{ts:'paragraph',w:360,h:96,text:'Write a paragraph. Double-click to edit the text directly on the canvas.',fs:16,color:'#444444',lh:1.55}); break;
+    case 'button': Object.assign(n,{w:160,h:46,text:'Button',fill:'#111111',color:'#ffffff',fw:'600',fs:15,br:10,ta:'center',lh:1.2,va:'center',href:'',pad:12,hfill:'',hcolor:''}); break;
     case 'rect': Object.assign(n,{w:200,h:140,fill:'#7b8bff',br:0}); break;
     case 'circle': Object.assign(n,{w:160,h:160,fill:'#f2b84b'}); break;
+    case 'ellipse': Object.assign(n,{w:220,h:140,fill:'#ff8a65'}); break;
+    case 'polygon': Object.assign(n,{w:160,h:150,fill:'#a78bfa',sides:5}); break;
     case 'line': Object.assign(n,{w:240,h:3,fill:'#111111',br:2}); break;
     case 'shape': Object.assign(n,{w:160,h:150,fill:'#4fd18b',clip:A.SHAPES.triangle}); break;
-    case 'frame': Object.assign(n,{w:360,h:240,fill:'#f4f4f5',bc:'#d4d4d8',bw:1,br:12}); break;
-    case 'container': Object.assign(n,{w:320,h:200,fill:'rgba(123,139,255,0.08)',bc:'#7b8bff',bw:1,br:8}); break;
+    case 'frame': Object.assign(n,{pad:0,ov:'visible',w:360,h:240,fill:'#f4f4f5',bc:'#d4d4d8',bw:1,br:12}); break;
+    case 'container': Object.assign(n,{pad:0,ov:'visible',w:320,h:200,fill:'rgba(123,139,255,0.08)',bc:'#7b8bff',bw:1,br:8}); break;
     case 'image': Object.assign(n,{w:320,h:220,src:'',fit:'cover',px:50,py:50,alt:'',ar:true}); break;
     case 'html': Object.assign(n,{w:260,h:120,html:'<div style="padding:16px;font-family:sans-serif">Custom <b>HTML</b> block</div>'}); break;
   }
@@ -148,15 +180,15 @@ A.addAsset = async function(a){
 A.removeAsset = async function(id){ A.assets = A.assets.filter(a => a.id !== id); await A.idb.del(id); };
 A.readFile = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
 A.imgSize = src => new Promise(res => { const i = new Image(); i.onload = () => res({w:i.naturalWidth||300, h:i.naturalHeight||200}); i.onerror = () => res({w:300,h:200}); i.src = src; });
-A.OKTYPES = ['image/png','image/jpeg','image/svg+xml','image/webp'];
+A.OKTYPES = ['image/png','image/jpeg','image/svg+xml','image/webp','image/gif'];
 A.importFiles = async function(files){
   const out = [];
   for(const f of files){
-    if(!A.OKTYPES.includes(f.type) && !/\.(png|jpe?g|svg|webp)$/i.test(f.name)){ A.toast(f.name + ': unsupported type (use PNG, JPG, SVG or WebP)', true); continue; }
+    if(!A.OKTYPES.includes(f.type) && !/\.(png|jpe?g|svg|webp|gif)$/i.test(f.name)){ A.toast(f.name + ': unsupported type (use PNG, JPG, SVG, WebP or GIF)', true); continue; }
     try{
       let src = await A.readFile(f);
       if(src.startsWith('data:application/octet-stream') || src.startsWith('data:;')){
-        const t = /\.svg$/i.test(f.name) ? 'image/svg+xml' : /\.webp$/i.test(f.name) ? 'image/webp' : /\.png$/i.test(f.name) ? 'image/png' : 'image/jpeg';
+        const t = /\.svg$/i.test(f.name) ? 'image/svg+xml' : /\.webp$/i.test(f.name) ? 'image/webp' : /\.gif$/i.test(f.name) ? 'image/gif' : /\.png$/i.test(f.name) ? 'image/png' : 'image/jpeg';
         src = 'data:' + t + src.slice(src.indexOf(','));
       }
       const sz = await A.imgSize(src);
@@ -230,7 +262,9 @@ A.loadSaved = function(){
 A.normalizeState = function(p){
   const base = {name:'Untitled project', artboard:{w:1280,h:800,bg:'#ffffff',name:'Artboard'}, canvasBg:'', root:[]};
   const st = Object.assign(base, p); st.artboard = Object.assign(base.artboard, p.artboard || {});
+  const seenIds = new Set();
   const fix = nodes => nodes.forEach(n => {
+    if(!n.id || seenIds.has(n.id)) n.id = A.uid(); seenIds.add(n.id);
     if(n.children){ fix(n.children); n.name = n.name||'Group'; n.visible = n.visible!==false; n.locked = !!n.locked; if(!n.id) n.id = A.uid(); return; }
     const d = A.newNode(A.TYPES[n.type] ? n.type : 'rect');
     Object.keys(d).forEach(k => { if(n[k] === undefined) n[k] = d[k]; });
@@ -247,22 +281,26 @@ A.cssProps = function(n){
   if(n.rot) p['transform'] = 'rotate(' + A.round(n.rot) + 'deg)';
   if(n.fill) p['background'] = n.fill;
   if(n.opacity !== 1) p['opacity'] = n.opacity;
-  if(n.bw > 0 && n.type !== 'line') p['border'] = n.bw + 'px solid ' + n.bc; else p['border'] = '0';
-  if(n.type === 'circle') p['border-radius'] = '50%'; else if(n.br > 0) p['border-radius'] = n.br + 'px';
+  if(n.bw > 0 && n.type !== 'line' && n.bs !== 'none') p['border'] = n.bw + 'px ' + (['dashed','dotted','double'].includes(n.bs) ? n.bs : 'solid') + ' ' + n.bc; else p['border'] = '0';
+  if(n.type === 'line' && (n.bs === 'dashed' || n.bs === 'dotted') && n.fill){ const d = n.bs === 'dashed' ? 10 : 4, g = n.bs === 'dashed' ? 6 : 6; p['background'] = `repeating-linear-gradient(90deg, ${n.fill} 0 ${d}px, transparent ${d}px ${d+g}px)`; }
+  if(n.type === 'circle' || n.type === 'ellipse') p['border-radius'] = '50%'; else if(n.br > 0) p['border-radius'] = n.br + 'px';
   const s = n.sh; if(s && (s.b || s.x || s.y)) p['box-shadow'] = `${s.x}px ${s.y}px ${s.b}px ${s.c}`;
   if(n.blur > 0) p['filter'] = 'blur(' + n.blur + 'px)';
-  if(n.clip) p['clip-path'] = n.clip;
+  if(n.type === 'polygon') p['clip-path'] = A.polyClip(n.sides); else if(n.clip) p['clip-path'] = n.clip;
   if(A.TYPES[n.type].textual){
     p['font-family'] = n.ff; p['font-size'] = n.fs + 'px'; p['font-weight'] = n.fw; p['line-height'] = String(n.lh);
     p['letter-spacing'] = n.ls + 'px'; p['text-align'] = n.ta; p['color'] = n.color;
     p['text-decoration'] = n.td || 'none'; if(n.italic) p['font-style'] = 'italic';
-    p['white-space'] = 'pre-wrap'; p['word-break'] = 'break-word';
-    if(n.type === 'button'){ p['display'] = 'flex'; p['align-items'] = 'center';
+    p['white-space'] = n.wrap === false ? 'pre' : 'pre-wrap'; p['word-break'] = n.wrap === false ? 'normal' : 'break-word';
+    if(n.tt && n.tt !== 'none') p['text-transform'] = n.tt;
+    if(n.type !== 'button' && n.va && n.va !== 'top'){ p['display'] = 'flex'; p['flex-direction'] = 'column'; p['justify-content'] = n.va === 'bottom' ? 'flex-end' : 'center'; }
+    if(n.type === 'button'){ p['display'] = 'flex'; p['align-items'] = n.va === 'top' ? 'flex-start' : n.va === 'bottom' ? 'flex-end' : 'center'; p['text-decoration'] = n.td || 'none'; p['box-sizing'] = 'border-box';
       p['justify-content'] = n.ta === 'left' ? 'flex-start' : n.ta === 'right' ? 'flex-end' : 'center';
-      p['cursor'] = 'pointer'; p['padding'] = '0 12px'; p['overflow'] = 'hidden'; }
+      p['cursor'] = 'pointer'; p['padding'] = '0 ' + (n.pad ?? 12) + 'px'; p['overflow'] = 'hidden'; }
   }
   if(n.type === 'image'){ p['object-fit'] = n.fit || 'cover'; p['object-position'] = `${n.px ?? 50}% ${n.py ?? 50}%`; p['display'] = 'block'; }
   if(n.type === 'html'){ p['overflow'] = 'hidden'; }
+  if(n.type === 'frame' || n.type === 'container'){ if(n.pad) p['padding'] = n.pad + 'px'; if(n.ov === 'hidden') p['overflow'] = 'hidden'; }
   return p;
 };
 A.cssText = (props, ind='  ') => Object.keys(props).map(k => `${ind}${k}: ${props[k]};`).join('\n');
@@ -280,7 +318,7 @@ A.exportParts = function(opts={}){
     if(n.locked || path.some(p => p.locked)) attrs += ' data-locked="true"';
     if(groups) attrs += ` data-groups="${A.escAttr(groups)}"`;
     if(n.visible === false || path.some(p => p.visible === false)) attrs += ' hidden';
-    let tag = T.tag, inner = '';
+    let tag = A.tagOf(n), inner = '';
     if(n.type === 'image'){
       let src = n.src || '';
       if(src.startsWith('asset:')){ const a = A.assetById(src.slice(6)); src = a ? (a.src.startsWith('data:') ? 'assets/' + A.assetFile(a) : a.src) : ''; }
@@ -288,17 +326,21 @@ A.exportParts = function(opts={}){
     }
     if(T.textual) inner = A.esc(n.text || '');
     else if(n.type === 'html') inner = n.html || '';
-    if(n.type === 'button') attrs += ' type="button"';
+    if(n.type === 'button'){ if(n.href){ const h = A.safeHref(n.href); attrs += ` href="${A.escAttr(h || '#')}"`; if(/^https?:/i.test(h||'')) attrs += ' rel="noopener"'; } else attrs += ' type="button"'; if(n.hfill) attrs += ` data-hfill="${A.escAttr(n.hfill)}"`; if(n.hcolor) attrs += ` data-hcolor="${A.escAttr(n.hcolor)}"`; }
+    if(n.type === 'polygon') attrs += ` data-sides="${n.sides}"`;
+    if(T.textual && n.ts && n.ts !== 'custom') attrs += ` data-ts="${n.ts}"`;
     lines.push(`    <${tag}${attrs}>${inner}</${tag}>`);
   });
   html = `  <div class="artboard" id="artboard" data-name="${A.escAttr(ab.name||'Artboard')}">\n${lines.join('\n')}\n  </div>`;
   const rules = [];
-  A.walk(st.root, n => { if(n.children) return; rules.push(`.${A.classOf(n)} {\n${A.cssText(A.cssProps(n))}\n}`); });
+  A.walk(st.root, n => { if(n.children) return; rules.push(`.${A.classOf(n)} {\n${A.cssText(A.cssProps(n))}\n}`);
+    if(n.type === 'button' && (n.hfill || n.hcolor)){ const hp = {}; if(n.hfill) hp.background = n.hfill; if(n.hcolor) hp.color = n.hcolor; rules.push(`.${A.classOf(n)}:hover {\n${A.cssText(hp)}\n}`); } });
   css = `*, *::before, *::after { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  min-height: 100vh;\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  background: ${ab.bg};\n}\n\n.artboard {\n  position: relative;\n  flex: none;\n  width: ${ab.w}px;\n  height: ${ab.h}px;\n  background: ${ab.bg};\n  overflow: hidden;\n}\n\n.el {\n  margin: 0;\n}\n\n.el[hidden] {\n  display: none !important;\n}\n\n` + rules.join('\n\n') + '\n';
   return {html, css};
 };
 A.fullDoc = function(body, css, mode){
-  const head = `<meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${A.esc(A.state.name)}</title>\n`;
+  const fu = A.fontUrl();
+  const head = `<meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${A.esc(A.state.name)}</title>\n` + (fu ? `  <link rel="preconnect" href="https://fonts.googleapis.com">\n  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n  <link rel="stylesheet" href="${fu}">\n` : '');
   if(mode === 'linked') return `<!doctype html>\n<html lang="en">\n<head>\n  ${head}  <link rel="stylesheet" href="styles.css">\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
   const indented = css.split('\n').map(l => l ? '    ' + l : l).join('\n');
   return `<!doctype html>\n<html lang="en">\n<head>\n  ${head}  <style>\n${indented}  </style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
@@ -415,7 +457,7 @@ function applyDom(d, n, f){
     if(d._html !== n.html){ d.innerHTML = n.html || ''; d._html = n.html; }
   }
 }
-A.renderCanvas = function(){
+A.renderCanvas = function(){ A.ensureFonts();
   const ab = A.state.artboard;
   artboard.style.width = ab.w + 'px'; artboard.style.height = ab.h + 'px'; artboard.style.background = ab.bg;
   $('#artboard-label').textContent = (ab.name || 'Artboard') + ' · ' + ab.w + ' × ' + ab.h;
@@ -501,7 +543,7 @@ A.select = function(ids, additive){
 A.outerGroup = function(id){ const f = A.find(id); if(!f) return id; return f.path.length ? f.path[0].id : id; };
 
 /* ---------- tools ---------- */
-const CREATE = ['text','heading','paragraph','image','shape','rect','circle','line','button','frame','container','html'];
+const CREATE = ['text','heading','paragraph','image','shape','rect','circle','ellipse','polygon','line','button','frame','container','html'];
 A.setTool = function(t){
   A.tool = t; viewport.classList.toggle('hand', t === 'hand'); viewport.classList.toggle('draw', CREATE.includes(t));
   A.ui.renderTools();
@@ -797,7 +839,7 @@ viewport.addEventListener('dblclick', e => {
 A.editing = null;
 A.editText = function(id){
   const f = A.find(id), d = domMap.get(id); if(!f || !d || !A.TYPES[f.node.type].textual) return;
-  A.editing = id; d.contentEditable = 'true'; d.spellcheck = false; A.renderOverlay();
+  A.editing = id; d.contentEditable = 'true'; d.spellcheck = false; d.style.textTransform = 'none'; /* innerText would otherwise return the transformed (e.g. UPPERCASE) text */ A.renderOverlay();
   d.focus(); const rg = document.createRange(); rg.selectNodeContents(d); const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
   d.addEventListener('blur', A.endEdit, {once:true});
   d.addEventListener('input', () => { f.node.text = d.innerText.replace(/\n$/, ''); A.ui.renderInspector(); });
@@ -930,7 +972,7 @@ window.addEventListener('keydown', e => {
   if(mod && k === 'y'){ e.preventDefault(); A.redo(); return; }
   if(mod && k === 'c'){ if(A.copy()) e.preventDefault(); return; }
   if(mod && k === 'x'){ if(A.copy()){ e.preventDefault(); A.deleteSel(); } return; }
-  if(mod && k === 'v'){ e.preventDefault(); A.paste(); return; }
+  if(mod && k === 'v'){ return; } /* handled by the paste event so images on the clipboard work */
   if(mod && k === 'd'){ e.preventDefault(); A.duplicate(); return; }
   if(mod && k === 'a'){ e.preventDefault(); A.selectAll(); return; }
   if(mod && k === 'g'){ e.preventDefault(); e.shiftKey ? A.ungroup() : A.group(); return; }
@@ -962,6 +1004,17 @@ function isTyping(e){ const t = e.target; return t && (t.tagName === 'INPUT' || 
 
 /* drag & drop onto canvas (from insert panel, assets, OS files) */
 viewport.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+document.addEventListener('paste', async e => {
+  if(A.mode === 'code') return; const t = e.target; if(t && (t.closest && t.closest('input,textarea,select,[contenteditable=true],.cm-editor'))) return;
+  const files = [...((e.clipboardData && e.clipboardData.files) || [])].filter(f => /^image\//.test(f.type));
+  e.preventDefault();
+  if(files.length){
+    const added = await A.importFiles(files); const c = A.centerOfView(); let off = 0; const ids = [];
+    for(const a of added){ const k = Math.min(1, 420 / a.w); const n = A.addNode('image', Math.round(c.x - a.w*k/2 + off), Math.round(c.y - a.h*k/2 + off), a.w * k, a.h * k, {src:'asset:' + a.id, name:'Pasted image'}); ids.push(n.id); off += 24; }
+    if(added.length){ A.sel = ids; A.commit(); } return;
+  }
+  A.paste();
+});
 viewport.addEventListener('drop', async e => {
   e.preventDefault(); const p = A.toWorld(e.clientX, e.clientY);
   const files = [...(e.dataTransfer.files || [])];
@@ -1154,7 +1207,7 @@ ui.showTab = function(name){
 };
 ui.renderInsert = function(){
   const g = $('#insert-grid'); g.innerHTML = '';
-  ['text','heading','paragraph','image','rect','circle','line','shape','button','frame','container','html'].forEach(t => {
+  ['text','heading','paragraph','image','rect','circle','ellipse','polygon','line','shape','button','frame','container','html'].forEach(t => {
     const b = document.createElement('button'); b.className = 'ins'; b.draggable = true; b.dataset.type = t; b.setAttribute('aria-label', 'Add ' + A.TYPES[t].label);
     b.innerHTML = ic(A.TYPES[t].icon) + A.TYPES[t].label;
     b.addEventListener('dragstart', e => { e.dataTransfer.setData('application/x-atelier-type', t); e.dataTransfer.effectAllowed = 'copy'; });
@@ -1164,7 +1217,28 @@ ui.renderInsert = function(){
       if(A.TYPES[t].textual) setTimeout(() => A.editText(A.sel[0]), 30); };
     g.appendChild(b);
   });
+  const ph = document.createElement('div'); ph.className = 'ins-head'; ph.textContent = 'Presets'; g.appendChild(ph);
+  A.PRESETS.forEach((p, i) => {
+    const b = document.createElement('button'); b.className = 'ins preset'; b.dataset.preset = p.id; b.setAttribute('aria-label', 'Add preset ' + p.label);
+    b.innerHTML = ic(A.TYPES[p.type].icon) + p.label;
+    b.onclick = () => { const c = A.centerOfView(); const n = A.addNode(p.type, 0, 0, null, null, JSON.parse(JSON.stringify(p.o)));
+      const ab = A.state.artboard; n.x = Math.round(A.clamp(c.x - n.w/2, 0, Math.max(0, ab.w - n.w))); n.y = Math.round(A.clamp(c.y - n.h/2, 0, Math.max(0, ab.h - n.h))); n.name = A.uniqueName(p.label); A.sel = [n.id]; A.commit(); };
+    g.appendChild(b);
+  });
 };
+A.PRESETS = [
+  {id:'title', label:'Large title', type:'heading', o:{text:'Large title', ts:'heading', fs:64, fw:'800', w:560, h:80, lh:1.1, ls:-1.5}},
+  {id:'section', label:'Section heading', type:'heading', o:{text:'Section heading', ts:'heading', fs:36, fw:'700', w:420, h:50, lh:1.2, ls:-0.5}},
+  {id:'subtitle', label:'Subtitle', type:'heading', o:{text:'Subtitle goes here', ts:'subheading', fs:24, fw:'500', color:'#555555', w:420, h:36, lh:1.3, ls:0}},
+  {id:'body', label:'Body text', type:'paragraph', o:{text:'Body text. Double-click to edit it.', ts:'paragraph', w:360, h:72}},
+  {id:'caption', label:'Caption', type:'text', o:{text:'Caption text', ts:'caption', fs:12, fw:'500', color:'#6b7280', ls:0.3, w:200, h:20}},
+  {id:'btn1', label:'Primary button', type:'button', o:{text:'Get started', fill:'#111111', color:'#ffffff', hfill:'#333333'}},
+  {id:'btn2', label:'Secondary button', type:'button', o:{text:'Learn more', fill:'', color:'#111111', bw:2, bc:'#111111', hfill:'#f0f0f0'}},
+  {id:'card1', label:'Rounded card', type:'rect', o:{w:280, h:180, fill:'#ffffff', br:20, bw:1, bc:'#e4e4e7', sh:{x:0,y:8,b:24,c:'rgba(0,0,0,0.12)'}}},
+  {id:'card2', label:'Square card', type:'rect', o:{w:280, h:180, fill:'#ffffff', br:0, bw:1, bc:'#d4d4d8', sh:{x:0,y:4,b:12,c:'rgba(0,0,0,0.10)'}}},
+  {id:'circle', label:'Circle', type:'circle', o:{w:120, h:120, fill:'#7b8bff'}},
+  {id:'divider', label:'Divider', type:'line', o:{w:360, h:2, fill:'#d4d4d8', br:1}}
+];
 ui.renderAssets = function(){
   const g = $('#asset-grid'); if(!g) return; g.innerHTML = '';
   if(!A.assets.length){ g.innerHTML = '<div class="empty" style="grid-column:1/-1">No assets yet. Upload an image or add one from a URL.</div>'; return; }
@@ -1274,7 +1348,14 @@ function toHex(c){
 function targets(){ return A.selLeaves(); }
 function applyProp(prop, val, commit){
   const ts = targets(); if(!ts.length) return;
-  ts.forEach(n => { if(prop.startsWith('sh.') || get(n, prop) !== undefined || ['text','html','src','clip'].includes(prop) || A.TYPES[n.type].textual && /^(ff|fs|fw|lh|ls|ta|color|td|italic)$/.test(prop)) setp(n, prop, val); });
+  if(prop === 'href'){ const h = A.safeHref(val); if(h === null){ ui.toast('That link type is not allowed. Use http(s), mailto, tel, # or a relative path.', true); return; } }
+  ts.forEach(n => { if(prop.startsWith('sh.') || get(n, prop) !== undefined || ['text','html','src','clip'].includes(prop) || A.TYPES[n.type].textual && /^(ff|fs|fw|lh|ls|ta|color|td|italic|tt|va|wrap|ts)$/.test(prop)){
+    setp(n, prop, val);
+    if(prop === 'ts' && A.TSTYLES[val] && A.TYPES[n.type].textual) Object.assign(n, A.TSTYLES[val]);
+    else if(A.TYPES[n.type].textual && /^(fs|fw|lh|ls)$/.test(prop) && n.ts !== 'custom') n.ts = 'custom';
+    if(prop === 'sides') n.sides = A.clamp(Math.round(val) || 5, 3, 24);
+  } });
+  if(commit && /^(fill|bc|color|sh\.c|hfill|hcolor)$/.test(prop) && typeof val === 'string' && val) A.pushRecent(val);
   if(commit) A.commit(); else A.live();
 }
 function transformProp(prop, val, commit){
@@ -1306,7 +1387,7 @@ function numField(label, prop, o={}){
 }
 function colorField(prop, o={}){
   const w = document.createElement('div'); w.className = 'color-fld';
-  w.innerHTML = `<span class="swatch"><i></i><input type="color" aria-label="${A.escAttr(o.aria || prop)} picker"></span><input type="text" spellcheck="false" aria-label="${A.escAttr(o.aria || prop)} value" placeholder="none">${o.clear ? `<button class="clr" aria-label="Clear" data-tip="No fill">${ic('close')}</button>` : ''}`;
+  w.innerHTML = `<span class="swatch"><i></i><input type="color" aria-label="${A.escAttr(o.aria || prop)} picker"></span><input type="text" spellcheck="false" aria-label="${A.escAttr(o.aria || prop)} value" placeholder="none">${o.clear ? `<button class="clr" aria-label="Clear" data-tip="No fill">${ic('close')}</button>` : ''}${o.noPop ? '' : `<button class="cpb" aria-label="${A.escAttr(o.aria || prop)} palette" data-tip="Palette, recent, RGB">${ic('chevron-down')}</button>`}`;
   const pick = w.querySelector('input[type=color]'), txt = w.querySelector('input[type=text]'), sw = w.querySelector('.swatch i');
   INS.fields[prop] = {el:txt, pick, sw, type:'color', prop};
   pick.addEventListener('input', () => { txt.value = pick.value; sw.style.background = pick.value; applyProp(prop, pick.value, false); });
@@ -1314,7 +1395,36 @@ function colorField(prop, o={}){
   txt.addEventListener('change', () => { let v = txt.value.trim(); if(/^(none|transparent|)$/i.test(v)) v = o.clear ? '' : '#000000'; applyProp(prop, v, true); });
   txt.addEventListener('input', () => { const v = txt.value.trim(); if(/^#[0-9a-f]{6}$/i.test(v)) applyProp(prop, v, false); });
   const c = w.querySelector('.clr'); if(c) c.onclick = () => applyProp(prop, '', true);
+  const cb = w.querySelector('.cpb'); if(cb) cb.onclick = e => { e.stopPropagation(); ui.colorPop(cb, {get: () => txt.value || pick.value, set: (v, cm) => { txt.value = v; sw.style.background = v; applyProp(prop, v, cm); }}); };
   return w;
+}
+ui.colorPop = function(anchor, o){
+  let pop = document.getElementById('cpop'); if(pop){ const same = pop._anchor === anchor; pop.remove(); document.removeEventListener('pointerdown', pop._off, true); if(same) return; }
+  pop = document.createElement('div'); pop.id = 'cpop'; pop.className = 'cpop'; pop._anchor = anchor; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Color palette');
+  const cur = toHex(o.get());
+  const mk = c => `<button class="csw" data-c="${A.escAttr(c)}" style="background:${A.escAttr(c)}" aria-label="${A.escAttr(c)}" data-tip="${A.escAttr(c)}"></button>`;
+  const rgb = [parseInt(cur.slice(1,3),16), parseInt(cur.slice(3,5),16), parseInt(cur.slice(5,7),16)];
+  pop.innerHTML = `<div class="cp-t">Palette</div><div class="cp-g">${A.PALETTE.map(mk).join('')}</div>
+   <div class="cp-t">Recent</div><div class="cp-g" id="cp-recent">${A.recent.length ? A.recent.map(mk).join('') : '<span class="hint">None yet</span>'}</div>
+   <div class="cp-t">RGB</div><div class="cp-rgb"><input type="number" min="0" max="255" value="${rgb[0]}" aria-label="Red"><input type="number" min="0" max="255" value="${rgb[1]}" aria-label="Green"><input type="number" min="0" max="255" value="${rgb[2]}" aria-label="Blue"></div>
+   ${window.EyeDropper ? '<button class="btn outline cp-eye">Pick from screen</button>' : ''}`;
+  document.body.appendChild(pop);
+  const r = anchor.getBoundingClientRect(); const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  pop.style.left = Math.max(8, Math.min(innerWidth - pw - 8, r.right - pw)) + 'px'; pop.style.top = Math.max(8, Math.min(innerHeight - ph - 8, r.bottom + 6)) + 'px';
+  pop.addEventListener('click', e => { const b = e.target.closest('.csw'); if(b){ o.set(b.dataset.c, true); A.pushRecent(b.dataset.c); close(); } });
+  const ins = pop.querySelectorAll('.cp-rgb input');
+  const fromRgb = cm => { const v = [...ins].map(i => A.clamp(parseInt(i.value) || 0, 0, 255)); const hex = '#' + v.map(x => x.toString(16).padStart(2, '0')).join(''); o.set(hex, cm); if(cm) A.pushRecent(hex); };
+  ins.forEach(i => { i.addEventListener('input', () => fromRgb(false)); i.addEventListener('change', () => fromRgb(true)); });
+  const eye = pop.querySelector('.cp-eye'); if(eye) eye.onclick = async () => { try{ const res = await new window.EyeDropper().open(); o.set(res.sRGBHex, true); A.pushRecent(res.sRGBHex); }catch(e){} close(); };
+  function close(){ pop.remove(); document.removeEventListener('pointerdown', off, true); document.removeEventListener('keydown', esc, true); }
+  const off = e => { if(!pop.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) close(); }; pop._off = off;
+  const esc = e => { if(e.key === 'Escape'){ e.stopPropagation(); close(); } };
+  document.addEventListener('pointerdown', off, true); document.addEventListener('keydown', esc, true);
+};
+function textField(prop, ph, aria){
+  const f = document.createElement('label'); f.className = 'fld'; f.innerHTML = `<input type="text" spellcheck="false" placeholder="${A.escAttr(ph)}" aria-label="${A.escAttr(aria)}">`;
+  const i = f.querySelector('input'); INS.fields[prop] = {el:i, type:'text', prop};
+  i.addEventListener('input', () => { if(prop !== 'href' || A.safeHref(i.value) !== null) applyProp(prop, i.value, false); }); i.addEventListener('change', () => applyProp(prop, i.value, true)); return f;
 }
 function row(label, ...els){ const r = document.createElement('div'); r.className = 'row'; if(label){ const l = document.createElement('span'); l.className = 'lbl2'; l.textContent = label; r.appendChild(l); } els.forEach(e => r.appendChild(e)); return r; }
 function slider(prop, o){
@@ -1364,6 +1474,7 @@ function buildInspector(){
   s.appendChild(row('Fill', colorField('fill', {clear:true, aria:'Fill color'})));
   s.appendChild(row('Opacity', slider('opacity', {min:0, max:100, aria:'Opacity', unit:'%', scale:100})));
   s.appendChild(row('Border', colorField('bc', {aria:'Border color'}), (() => { const f = numField('', 'bw', {min:0, aria:'Border width', unit:'px'}); f.style.width = '70px'; f.style.flex = 'none'; f.querySelector('label').style.display = 'none'; return f; })()));
+  s.appendChild(row('Stroke', selectField('bs', [['solid','Solid'],['dashed','Dashed'],['dotted','Dotted'],['double','Double'],['none','None']], 'Stroke style')));
   s.appendChild(row('Radius', slider('br', {min:0, max:200, aria:'Border radius', unit:'px'})));
   s.appendChild(row('Blur', slider('blur', {min:0, max:40, aria:'Blur', unit:'px'})));
   const shh = document.createElement('div'); shh.className = 'grid3'; shh.style.marginTop = '8px';
@@ -1374,9 +1485,24 @@ function buildInspector(){
   // shape
   s = section('shape', 'Shape'); const shs = selectField('clip', [['', 'Rectangle'], ...Object.entries(A.SHAPES).filter(e => e[1]).map(e => [e[1], e[0][0].toUpperCase() + e[0].slice(1)])], 'Shape type'); s.appendChild(row('Type', shs)); host.appendChild(s);
 
+  // polygon
+  s = section('polygon', 'Polygon'); { const sf = numField('Sides', 'sides', {min:3, max:24, aria:'Polygon sides'}); s.appendChild(row('', sf)); } host.appendChild(s);
+  // button
+  s = section('button', 'Button');
+  s.appendChild(row('Link', textField('href', 'https://example.com', 'Button link URL')));
+  s.appendChild(row('Padding', numField('', 'pad', {min:0, aria:'Button horizontal padding', unit:'px'})));
+  s.appendChild(row('Hover fill', colorField('hfill', {clear:true, aria:'Hover fill'})));
+  s.appendChild(row('Hover text', colorField('hcolor', {clear:true, aria:'Hover text color'})));
+  { const h = document.createElement('p'); h.className = 'hint'; h.textContent = 'Buttons are not clickable on the canvas. The link and hover style apply in the exported HTML.'; s.appendChild(h); } host.appendChild(s);
+  // frame / container
+  s = section('frame', 'Frame');
+  s.appendChild(row('Overflow', selectField('ov', [['visible','Show'],['hidden','Clip']], 'Overflow')));
+  s.appendChild(row('Padding', numField('', 'pad', {min:0, aria:'Frame padding', unit:'px', key:'f'})));
+  host.appendChild(s);
+
   // image
   s = section('image', 'Image');
-  s.appendChild(row('Fit', selectField('fit', [['cover', 'Fill (crop)'], ['contain', 'Fit inside'], ['fill', 'Stretch']], 'Image fit')));
+  s.appendChild(row('Fit', selectField('fit', [['cover', 'Fill (crop)'], ['contain', 'Fit inside'], ['fill', 'Stretch'], ['none', 'Original size'], ['scale-down', 'Shrink only']], 'Image fit')));
   s.appendChild(row('Crop X', slider('px', {min:0, max:100, aria:'Crop position X', unit:'%'}))); s.appendChild(row('Crop Y', slider('py', {min:0, max:100, aria:'Crop position Y', unit:'%'})));
   const rb = document.createElement('button'); rb.className = 'btn outline'; rb.innerHTML = ic('image') + 'Replace image…'; rb.onclick = () => { const n = targets()[0]; ui.pickImage(src => { n.src = src; const q = A.sizeOfSrc(src); q.then(sz => { if(n.ar){ n.h = A.round(n.w * sz.h / sz.w); } A.commit(); }); }, 'Replace image'); };
   const rr = row('', rb); s.appendChild(rr);
@@ -1393,6 +1519,7 @@ function buildInspector(){
 
   // typography
   s = section('type', 'Typography');
+  s.appendChild(row('Style', selectField('ts', [['heading','Heading'],['subheading','Subheading'],['paragraph','Paragraph'],['body','Body'],['small','Small'],['caption','Caption'],['custom','Custom']], 'Text type')));
   s.appendChild(row('', selectField('ff', A.FONTS, 'Font family')));
   const t1 = document.createElement('div'); t1.className = 'grid2'; t1.style.marginTop = '8px';
   t1.append(numField('Sz', 'fs', {min:1, unit:'px', aria:'Font size'}), selectField('fw', [['100', 'Thin'], ['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold'], ['900', 'Black']], 'Font weight'),
@@ -1402,17 +1529,21 @@ function buildInspector(){
   const bt = document.createElement('div'); bt.className = 'btn-row'; bt.style.marginTop = '8px';
   [['ta-left','Align left','ta','left','left'],['ta-center','Align center','ta','center','center'],['ta-right','Align right','ta','right','right'],['ta-justify','Justify','ta','justify','justify']].forEach(a => bt.appendChild(toggle(a[2], a[0], a[1], a[3], a[4])));
   const sp = document.createElement('span'); sp.className = 'tb-sep'; bt.appendChild(sp);
-  bt.appendChild(toggle('td', 'underline', 'Underline', 'underline', 'none')); bt.appendChild(toggle('td', 'strike', 'Strikethrough', 'line-through', 'none')); bt.appendChild(toggle('italic', 'italic', 'Italic', true, false));
-  s.appendChild(bt); host.appendChild(s);
+  bt.appendChild(toggle('fw', 'bold', 'Bold', '700', '400')); bt.appendChild(toggle('td', 'underline', 'Underline', 'underline', 'none')); bt.appendChild(toggle('td', 'strike', 'Strikethrough', 'line-through', 'none')); bt.appendChild(toggle('italic', 'italic', 'Italic', true, false));
+  s.appendChild(bt);
+  s.appendChild(row('Case', selectField('tt', [['none','Normal'],['uppercase','UPPERCASE'],['lowercase','lowercase'],['capitalize','Capitalize']], 'Text transform')));
+  s.appendChild(row('Align V', selectField('va', [['top','Top'],['center','Middle'],['bottom','Bottom']], 'Vertical alignment')));
+  { const wr = document.createElement('div'); wr.className = 'btn-row'; wr.appendChild(toggle('wrap', 'paragraph', 'Wrap text', true, false)); const l = document.createElement('span'); l.className = 'hint'; l.textContent = 'Wrap text'; l.style.alignSelf = 'center'; wr.appendChild(l); s.appendChild(wr); }
+  host.appendChild(s);
 
   // artboard
   s = section('artboard', 'Artboard'); const ga = document.createElement('div'); ga.className = 'grid2';
   const mk = (label, key) => { const f = document.createElement('label'); f.className = 'fld'; f.innerHTML = `<label>${label}</label><input type="number" min="100" max="8000" aria-label="Artboard ${label === 'W' ? 'width' : 'height'}"><span class="u">px</span>`; const i = f.querySelector('input'); INS.fields['ab.' + key] = {el:i, type:'ab', key};
     i.addEventListener('change', () => { const v = A.clamp(parseInt(i.value) || 100, 100, 8000); A.state.artboard[key] = v; A.commit(); }); return f; };
   ga.append(mk('W', 'w'), mk('H', 'h')); s.appendChild(ga);
-  const abg = colorField('__abbg', {aria:'Artboard background'}); const f1 = INS.fields.__abbg; 
+  const abg = colorField('__abbg', {aria:'Artboard background', noPop:true}); const f1 = INS.fields.__abbg; 
   s.appendChild(row('Background', abg));
-  const cbg = colorField('__cbg', {aria:'Canvas background', clear:true}); s.appendChild(row('Canvas', cbg));
+  const cbg = colorField('__cbg', {aria:'Canvas background', clear:true, noPop:true}); s.appendChild(row('Canvas', cbg));
   const grid = document.createElement('label'); grid.className = 'fld'; grid.innerHTML = '<label>Grid</label><input type="number" min="2" max="200" aria-label="Grid size"><span class="u">px</span>'; INS.fields.gs = {el:grid.querySelector('input'), type:'gs'};
   grid.querySelector('input').addEventListener('change', e => { A.settings.gridSize = A.clamp(parseInt(e.target.value) || 8, 2, 200); A.saveSettings(); A.renderCanvas(); });
   s.appendChild(row('', grid));
@@ -1438,7 +1569,7 @@ ui.renderInspector = function(){
   const title = $('#insp-title'); title.hidden = !has;
   if(has){ const t = tops.length === 1 ? tops[0] : null; title.innerHTML = ic(t ? A.TYPES[t.type].icon : 'layers') + `<b>${A.esc(t ? t.name : tops.length + ' layers selected')}</b><small>${t ? A.TYPES[t.type].label : ''}</small>`; }
   S.align.hidden = !has; S.transform.hidden = !has; S.appearance.hidden = !has; S.artboard.hidden = has;
-  S.shape.hidden = !(single && first.type === 'shape'); S.image.hidden = !(single && first.type === 'image');
+  S.shape.hidden = !(single && first.type === 'shape'); S.polygon.hidden = !(single && first.type === 'polygon'); S.button.hidden = !(has && types.has('button')); S.frame.hidden = !(has && (types.has('frame') || types.has('container'))); S.image.hidden = !(single && first.type === 'image');
   S.html.hidden = !(single && first.type === 'html'); S.content.hidden = !(single && A.TYPES[first.type].textual);
   S.type.hidden = !anyText;
   if(has){
@@ -1615,18 +1746,24 @@ async function parse(html, css){
       if(A.TYPES[type].textual){
         n.text = el.textContent; n.ff = cs.fontFamily; n.fs = num(cs.fontSize); n.fw = String(cs.fontWeight); const lh = cs.lineHeight; n.lh = lh === 'normal' ? 1.2 : A.round(num(lh) / (n.fs || 16), 2);
         n.ls = cs.letterSpacing === 'normal' ? 0 : A.round(num(cs.letterSpacing), 2); n.ta = ['left','center','right','justify'].includes(cs.textAlign) ? cs.textAlign : (cs.textAlign === 'start' ? 'left' : cs.textAlign === 'end' ? 'right' : 'left');
+        n.tt = ['uppercase','lowercase','capitalize'].includes(cs.textTransform) ? cs.textTransform : 'none'; n.wrap = !/^pre$|nowrap/.test(cs.whiteSpace); n.ts = el.dataset.ts || 'custom';
+        n.va = type === 'button' ? (cs.alignItems === 'flex-start' ? 'top' : cs.alignItems === 'flex-end' ? 'bottom' : 'center') : (cs.display === 'flex' && cs.flexDirection === 'column' ? (cs.justifyContent === 'flex-end' ? 'bottom' : cs.justifyContent === 'center' ? 'center' : 'top') : 'top');
+        if(type === 'button'){ n.href = el.getAttribute('href') || ''; n.pad = num(cs.paddingLeft); n.hfill = el.dataset.hfill || ''; n.hcolor = el.dataset.hcolor || ''; }
         n.color = colorOf(cs.color) || '#000000'; const td = cs.textDecorationLine || cs.textDecoration || 'none'; n.td = td.includes('underline') ? 'underline' : td.includes('line-through') ? 'line-through' : 'none'; n.italic = cs.fontStyle === 'italic';
       } else if(type === 'image'){
         let src = el.getAttribute('src') || ''; const m = /^assets\/(.+)$/.exec(src);
         if(m){ const a = A.assets.find(x => A.assetFile(x) === m[1]); n.src = a ? 'asset:' + a.id : ''; }
         else if(src.startsWith('data:')){ let a = A.assets.find(x => x.src === src); if(!a){ a = {id:A.uid(), name:'pasted-image.png', src, type:'image', w:n.w, h:n.h}; A.assets.push(a); A.assetFile(a); A.idb.put(a); } n.src = 'asset:' + a.id; }
         else n.src = src;
-        n.fit = cs.objectFit === 'fill' || cs.objectFit === 'contain' ? cs.objectFit : 'cover'; const op = (cs.objectPosition || '50% 50%').split(' ').map(parseFloat); n.px = isNaN(op[0]) ? 50 : op[0]; n.py = isNaN(op[1]) ? 50 : op[1]; n.alt = el.getAttribute('alt') || ''; n.ar = false;
+        n.fit = ['fill','contain','none','scale-down'].includes(cs.objectFit) ? cs.objectFit : 'cover'; const op = (cs.objectPosition || '50% 50%').split(' ').map(parseFloat); n.px = isNaN(op[0]) ? 50 : op[0]; n.py = isNaN(op[1]) ? 50 : op[1]; n.alt = el.getAttribute('alt') || ''; n.ar = false;
       } else if(type === 'html'){
         n.html = el.dataset.type === 'html' ? el.innerHTML : el.outerHTML;
         if(el.dataset.type !== 'html'){ n.fill = ''; n.bw = 0; n.opacity = 1; n.rot = 0; n.sh = {x:0,y:0,b:0,c:'rgba(0,0,0,0.35)'}; }
       }
-      if(type === 'circle') n.br = 0;
+      if(type === 'circle' || type === 'ellipse') n.br = 0;
+      if(type === 'polygon'){ n.sides = parseInt(el.dataset.sides) || 5; n.clip = ''; }
+      n.bs = ['dashed','dotted','double'].includes(cs.borderTopStyle) ? cs.borderTopStyle : 'solid';
+      if(type === 'frame' || type === 'container'){ n.pad = num(cs.paddingTop); n.ov = cs.overflow === 'hidden' ? 'hidden' : 'visible'; }
       // groups
       const gp = el.dataset.groups ? el.dataset.groups.split('|').filter(Boolean).map(s => { const i = s.indexOf(':'); return {id:s.slice(0, i), name:decodeURIComponent(s.slice(i + 1))}; }) : [];
       let arr = root; gp.forEach(g => { let grp = arr[arr.length - 1]; if(!(grp && grp.children && grp.id === g.id)){ grp = {id:g.id, type:'group', name:g.name, visible:true, locked:false, children:[]}; arr.push(grp); } arr = grp.children; });
