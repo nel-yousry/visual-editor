@@ -340,3 +340,11 @@ html{overflow:hidden}
   .mode-seg span{display:none}
   .mode-seg button{padding:0 8px}
 }
+
+/* smart guides + spacing indicators */
+.guide{position:absolute;pointer-events:none;z-index:6;background:#ff3d7f}
+.guide.v{width:calc(var(--z)*1px);margin-left:calc(var(--z)*-.5px)}
+.guide.h{height:calc(var(--z)*1px);margin-top:calc(var(--z)*-.5px)}
+.gap{position:absolute;pointer-events:none;z-index:6;background:#ff3d7f}
+.gap.h{height:calc(var(--z)*1px)}.gap.v{width:calc(var(--z)*1px)}
+.gap span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--z));transform-origin:center;background:#ff3d7f;color:#fff;font:600 10px/1 system-ui,sans-serif;padding:2px 4px;border-radius:3px;white-space:nowrap}
