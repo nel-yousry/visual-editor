@@ -1895,52 +1895,282 @@ function fmtCSS(src){
   return out.replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 }
 
-/* ---------- editor component ---------- */
-function makeEditor(host, lang, onInput){
-  host.innerHTML = '<div class="ce"><div class="ce-gutter" aria-hidden="true"></div><div class="ce-wrap"><pre class="ce-hl" aria-hidden="true"></pre><textarea class="ce-ta" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="' + lang.toUpperCase() + ' code editor" wrap="off"></textarea></div></div>';
-  const ta = host.querySelector('textarea'), pre = host.querySelector('pre'), gut = host.querySelector('.ce-gutter');
+/* ---------- editor component (Phase 6: code studio) ---------- */
+const VOID_TAGS = new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
+function lineOf(v, pos){ let n = 1; for(let i = 0; i < pos && i < v.length; i++) if(v.charCodeAt(i) === 10) n++; return n; }
+/* very small, dependency free linters: they only REPORT, they never change the code */
+function lintHTML(src){
+  const out = []; const stack = []; let i = 0; const L = p => lineOf(src, p);
+  const re = /<!--|<\/?([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>?|<[^a-zA-Z\/!]/g; let m;
+  while((m = re.exec(src))){
+    if(m[0] === '<!--'){ const e = src.indexOf('-->', m.index + 4); if(e < 0){ out.push({line:L(m.index), msg:'Comment is not closed (missing -->)'}); break; } re.lastIndex = e + 3; continue; }
+    if(!m[1]) continue;
+    const name = m[1].toLowerCase(), closing = m[0][1] === '/';
+    if(m[0][m[0].length - 1] !== '>'){ out.push({line:L(m.index), msg:'Tag <' + name + '> is missing its closing ">"'}); continue; }
+    if((name === 'script' || name === 'style') && !closing){ const e = src.toLowerCase().indexOf('</' + name, re.lastIndex); if(e < 0){ out.push({line:L(m.index), msg:'<' + name + '> is not closed'}); break; } re.lastIndex = e; continue; }
+    if(closing){
+      const k = stack.map(s => s.name).lastIndexOf(name);
+      if(k < 0) out.push({line:L(m.index), msg:'Closing </' + name + '> has no matching opening tag'});
+      else { while(stack.length - 1 > k){ const s = stack.pop(); out.push({line:s.line, msg:'<' + s.name + '> is not closed'}); } stack.pop(); }
+    } else if(!VOID_TAGS.has(name) && !/\/\s*>$/.test(m[0])) stack.push({name, line:L(m.index)});
+  }
+  stack.forEach(s => out.push({line:s.line, msg:'<' + s.name + '> is not closed'}));
+  return out.sort((a, b) => a.line - b.line);
+}
+function lintCSS(src){
+  const out = []; const open = []; let i = 0; const n = src.length; let line = 1;
+  while(i < n){
+    const c = src[i];
+    if(c === '\n'){ line++; i++; continue; }
+    if(c === '/' && src[i + 1] === '*'){ const e = src.indexOf('*/', i + 2); if(e < 0){ out.push({line, msg:'Comment is not closed (missing */)'}); break; } line += (src.slice(i, e).match(/\n/g) || []).length; i = e + 2; continue; }
+    if(c === '"' || c === "'"){ let j = i + 1; while(j < n && src[j] !== c && src[j] !== '\n'){ if(src[j] === '\\') j++; j++; } if(src[j] !== c){ out.push({line, msg:'String is not closed'}); } i = j + 1; continue; }
+    if(c === '{') open.push(line); else if(c === '}'){ if(!open.length) out.push({line, msg:'Unexpected "}" with no matching "{"'}); else open.pop(); }
+    i++;
+  }
+  open.forEach(l => out.push({line:l, msg:'Block is not closed (missing "}")'}));
+  return out.sort((a, b) => a.line - b.line);
+}
+function makeEditor(host, lang, onInput, hooks){
+  hooks = hooks || {};
+  host.innerHTML = '<div class="ce"><div class="ce-gutter" aria-hidden="true"></div><div class="ce-wrap"><div class="ce-line" aria-hidden="true"></div><div class="ce-mline" aria-hidden="true" hidden></div><pre class="ce-hl" aria-hidden="true"></pre><textarea class="ce-ta" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="' + lang.toUpperCase() + ' code editor" wrap="off"></textarea></div></div>';
+  const ce = host.querySelector('.ce'), ta = host.querySelector('textarea'), pre = host.querySelector('pre'), gut = host.querySelector('.ce-gutter');
+  const curL = host.querySelector('.ce-line'), matchL = host.querySelector('.ce-mline');
   const hl = lang === 'html' ? hlHTML : hlCSS;
-  const paint = () => {
-    const v = ta.value; pre.innerHTML = hl(v) + '\n'; const n = v.split('\n').length; let g = ''; for(let i = 1; i <= n; i++) g += i + '\n'; gut.textContent = g;
-    ta.style.height = pre.offsetHeight + 'px';
+  const lh = () => parseFloat(getComputedStyle(ta).lineHeight) || 20;
+  const MAXHL = 6000;   /* lines: above this, highlighting is skipped so very long files keep typing smooth */
+  let nLines = 1;
+  const placeLine = () => {
+    const v = ta.value, p = ta.selectionStart; const ln = lineOf(v, p); const h = lh();
+    curL.style.top = (12 + (ln - 1) * h) + 'px'; curL.style.height = h + 'px';
+    const ls = v.lastIndexOf('\n', p - 1) + 1; hooks.cursor && hooks.cursor(ln, p - ls + 1, nLines);
   };
+  const paint = () => {
+    const v = ta.value; nLines = v.split('\n').length;
+    pre.innerHTML = (nLines > MAXHL ? A.esc(v) : hl(v)) + '\n';
+    let g = ''; for(let i = 1; i <= nLines; i++) g += i + '\n'; gut.textContent = g;
+    ta.style.height = pre.offsetHeight + 'px'; placeLine();
+  };
+  const ins = txt => { ta.focus(); if(!(document.execCommand && document.execCommand('insertText', false, txt))){ ta.setRangeText(txt, ta.selectionStart, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input', {bubbles:true})); } };
+  const pairs = {'{':'}', '(':')', '[':']', '"':'"', "'":"'"};
+  const lineStart = p => ta.value.lastIndexOf('\n', p - 1) + 1;
+  const indentOf = p => /^[ \t]*/.exec(ta.value.slice(lineStart(p), p))[0];
   ta.addEventListener('input', () => { paint(); onInput && onInput(); });
+  ['keyup', 'mouseup', 'focus'].forEach(ev => ta.addEventListener(ev, placeLine));
+  document.addEventListener('selectionchange', () => { if(document.activeElement === ta) placeLine(); });
   ta.addEventListener('keydown', e => {
-    if(e.key === 'Tab'){ e.preventDefault(); const s = ta.selectionStart, en = ta.selectionEnd; document.execCommand ? document.execCommand('insertText', false, '  ') : (ta.setRangeText('  ', s, en, 'end')); paint(); onInput && onInput(); }
     e.stopPropagation();
+    const v = ta.value, s = ta.selectionStart, en = ta.selectionEnd, mod = e.ctrlKey || e.metaKey;
+    if(hooks.shortcut && hooks.shortcut(e)) return;
+    if(e.isComposing) return;
+    if(e.key === 'Tab'){
+      e.preventDefault();
+      const multi = v.slice(s, en).includes('\n');
+      if(multi || e.shiftKey){
+        const a = lineStart(s); let b = en; if(b > a && v[b - 1] === '\n') b--; const eol = v.indexOf('\n', b); const end = eol < 0 ? v.length : eol;
+        const block = v.slice(a, end).split('\n'); const out = block.map(l => e.shiftKey ? l.replace(/^( {1,2}|\t)/, '') : '  ' + l).join('\n');
+        ta.setSelectionRange(a, end); ins(out); ta.setSelectionRange(a, a + out.length);
+      } else ins('  ');
+      return;
+    }
+    if(e.key === 'Enter' && !mod && !e.shiftKey && !e.altKey){
+      const before = v[s - 1], after = v[en];
+      const ind = indentOf(s); const lb = v.slice(lineStart(s), s);
+      let extra = '', sandwich = false;
+      if(before === '{'){ extra = '  '; sandwich = after === '}'; }
+      else if(lang === 'html' && before === '>'){
+        const m = /<([a-zA-Z][\w:-]*)(?:"[^"]*"|'[^']*'|[^'">])*>$/.exec(lb);
+        if(m && !VOID_TAGS.has(m[1].toLowerCase()) && !/\/>$/.test(lb)){ extra = '  '; sandwich = new RegExp('^</' + m[1] + '\\s*>', 'i').test(v.slice(en)); }
+      }
+      e.preventDefault();
+      if(sandwich){ ins('\n' + ind + extra + '\n' + ind); const p = s + 1 + ind.length + extra.length; ta.setSelectionRange(p, p); }
+      else ins('\n' + ind + extra);
+      return;
+    }
+    if(e.key === 'Backspace' && s === en && s > 0 && pairs[v[s - 1]] && v[s] === pairs[v[s - 1]] && !mod){ e.preventDefault(); ta.setSelectionRange(s - 1, s + 1); ins(''); return; }
+    if(!mod && !e.altKey && e.key.length === 1){
+      const k = e.key;
+      if(s !== en && pairs[k] && k !== "'"){ e.preventDefault(); const sel = v.slice(s, en); ins(k + sel + pairs[k]); ta.setSelectionRange(s + 1, s + 1 + sel.length); return; }
+      if(s === en && v[s] === k && (k === '}' || k === ')' || k === ']' || k === '"' || k === "'")){ e.preventDefault(); ta.setSelectionRange(s + 1, s + 1); return; }
+      if(s === en && pairs[k]){
+        const prev = v[s - 1] || '', next = v[s] || '';
+        const quote = k === '"' || k === "'";
+        if((!next || /[\s)\]}>;,]/.test(next)) && !(quote && /[\w]/.test(prev))){ e.preventDefault(); ins(k + pairs[k]); ta.setSelectionRange(s + 1, s + 1); return; }
+      }
+      if(k === '>' && lang === 'html' && s === en){
+        const lb = v.slice(lineStart(s), s); const m = /<([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^'"<>])*)$/.exec(lb);
+        if(m && !VOID_TAGS.has(m[1].toLowerCase()) && !/\/$/.test(m[2])){ e.preventDefault(); ins('></' + m[1] + '>'); const p = s + 1; ta.setSelectionRange(p, p); return; }
+      }
+    }
   });
-  return {el:ta, get: () => ta.value, set: v => { ta.value = v; paint(); }, paint, focus: () => ta.focus()};
+  const scrollToLine = ln => { const h = lh(); const top = 12 + (ln - 1) * h; if(top < ce.scrollTop + h || top > ce.scrollTop + ce.clientHeight - h * 3) ce.scrollTop = Math.max(0, top - ce.clientHeight / 3); };
+  return {
+    el:ta, get: () => ta.value, set: v => { ta.value = v; paint(); }, paint, focus: () => ta.focus(),
+    insert: ins,
+    select(a, b, focus){ if(focus) ta.focus(); ta.setSelectionRange(a, b); const ln = lineOf(ta.value, a); scrollToLine(ln); placeLine(); const h = lh(); matchL.hidden = false; matchL.style.top = (12 + (ln - 1) * h) + 'px'; matchL.style.height = h + 'px'; },
+    clearMatch(){ matchL.hidden = true; },
+    goto(ln){ const lines = ta.value.split('\n'); let p = 0; for(let i = 0; i < Math.min(ln - 1, lines.length); i++) p += lines[i].length + 1; this.select(p, p, true); },
+    replaceRange(a, b, txt){ ta.focus(); ta.setSelectionRange(a, b); ins(txt); },
+    replaceAll(txt){ ta.focus(); ta.setSelectionRange(0, ta.value.length); ins(txt); ta.setSelectionRange(0, 0); },
+    lint: () => lang === 'html' ? lintHTML(ta.value) : lintCSS(ta.value),
+    get selection(){ return ta.value.slice(ta.selectionStart, ta.selectionEnd); }, get lines(){ return nLines; }
+  };
 }
 
-let ed = {}, tab = 'html', dirtyCode = false, applyTimer = null, lastGen = {html:'', css:''}, inited = false;
+let syncedSig = '', ed = {}, tab = 'html', dirtyCode = false, applyTimer = null, previewTimer = null, lintTimer = null, editVer = 0, lastGen = {html:'', css:''}, inited = false;
+const FSK = 'pinaxel.code.fs', SPK = 'pinaxel.code.split';
+const PROBLEMS = {html:[], css:[]};
 function init(){
   if(inited) return; inited = true;
-  ed.html = makeEditor($('#cp-html'), 'html', onEdit); ed.css = makeEditor($('#cp-css'), 'css', onEdit);
+  const hooks = lg => ({cursor:(l, c, n) => { if(tab === lg) setFoot(l, c, n); }, shortcut:codeShortcut});
+  ed.html = makeEditor($('#cp-html'), 'html', onEdit, hooks('html')); ed.css = makeEditor($('#cp-css'), 'css', onEdit, hooks('css'));
+  buildChrome();
+  try{ $('#code-preview-frame').setAttribute('sandbox', ''); $('#code-preview-frame').setAttribute('referrerpolicy', 'no-referrer'); }catch(e){}
+}
+/* ---- chrome: find/replace bar, font size, footer, split view (built here so index.html stays as is) ---- */
+let findBar = null, fq, fr, fcs = false;
+function buildChrome(){
+  const cv = $('#codeview'), acts = $('.code-actions', cv);
+  const mk = (id, cls, html, tip, label) => { const b = document.createElement('button'); b.className = 'btn sm ' + cls; b.id = id; b.innerHTML = html; if(tip) b.setAttribute('data-tip', tip); b.setAttribute('aria-label', label || tip); return b; };
+  const bFind = mk('code-find-btn', '', '<span aria-hidden="true">&#8981;</span><span class="lbl">Find</span>', 'Find and replace (Ctrl+F)', 'Find and replace');
+  const bSm = mk('code-fs-dn', 'icon', '<span aria-hidden="true">A−</span>', 'Smaller text', 'Smaller code text');
+  const bLg = mk('code-fs-up', 'icon', '<span aria-hidden="true">A+</span>', 'Larger text', 'Larger code text');
+  acts.prepend(bLg); acts.prepend(bSm); acts.prepend(bFind);
+  bFind.onclick = () => openFind(false); bSm.onclick = () => setFont(fontSize() - 1); bLg.onclick = () => setFont(fontSize() + 1);
+  findBar = document.createElement('div'); findBar.className = 'code-find'; findBar.hidden = true; findBar.setAttribute('role', 'search'); findBar.setAttribute('aria-label', 'Find and replace');
+  findBar.innerHTML = '<div class="cf-row"><input class="in cf-q" id="cf-q" placeholder="Find" aria-label="Find in the current code" autocomplete="off" spellcheck="false"><span class="cf-n" id="cf-n" role="status" aria-live="polite"></span>' +
+    '<button class="btn sm icon" id="cf-cs" aria-pressed="false" data-tip="Match case" aria-label="Match case">Aa</button><button class="btn sm icon" id="cf-prev" data-tip="Previous match (Shift+Enter)" aria-label="Previous match">' + '<span aria-hidden="true">&#9650;</span>' + '</button><button class="btn sm icon" id="cf-next" data-tip="Next match (Enter)" aria-label="Next match">' + '<span aria-hidden="true">&#9660;</span>' + '</button></div>' +
+    '<div class="cf-row"><input class="in cf-r" id="cf-r" placeholder="Replace with" aria-label="Replace with" autocomplete="off" spellcheck="false"><button class="btn sm" id="cf-rep">Replace</button><button class="btn sm" id="cf-all">Replace all</button><button class="btn sm icon" id="cf-x" data-tip="Close (Esc)" aria-label="Close find">' + A.icon('close') + '</button></div>';
+  $('.code-head', cv).after(findBar);
+  fq = $('#cf-q', findBar); fr = $('#cf-r', findBar);
+  const stop = e => { e.stopPropagation(); if(e.key === 'Escape'){ e.preventDefault(); closeFind(); } }; [fq, fr].forEach(i => i.addEventListener('keydown', stop));
+  fq.addEventListener('input', () => { cfReset(); updateCount(); });
+  fq.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); findStep(e.shiftKey ? -1 : 1); } });
+  fr.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); replaceOne(); } });
+  findBar.addEventListener('keydown', e => { if(e.key === 'Escape'){ e.preventDefault(); closeFind(); } });
+  $('#cf-cs', findBar).onclick = e => { fcs = !fcs; e.currentTarget.setAttribute('aria-pressed', fcs); e.currentTarget.classList.toggle('active', fcs); cfReset(); updateCount(); };
+  $('#cf-prev', findBar).onclick = () => findStep(-1); $('#cf-next', findBar).onclick = () => findStep(1);
+  $('#cf-rep', findBar).onclick = replaceOne; $('#cf-all', findBar).onclick = replaceAll; $('#cf-x', findBar).onclick = closeFind;
+  const foot = document.createElement('div'); foot.className = 'code-foot'; foot.id = 'code-foot';
+  foot.innerHTML = '<span class="cfo-lang" id="cfo-lang">HTML</span><span class="cfo-pos" id="cfo-pos">Ln 1, Col 1</span><span class="cfo-n" id="cfo-n"></span><button class="cfo-prob" id="cfo-prob" hidden></button>';
+  $('.code-body', cv).after(foot);
+  $('#cfo-prob').onclick = () => { const p = PROBLEMS[tab] && PROBLEMS[tab][0]; if(p && ed[tab]) ed[tab].goto(p.line); };
+  /* split view: editor | splitter | preview (wide screens only; narrow screens keep the Code / Preview tabs) */
+  const body = $('.code-body', cv), sp = document.createElement('div'); sp.id = 'cs-split'; sp.setAttribute('role', 'separator'); sp.setAttribute('aria-orientation', 'vertical'); sp.setAttribute('aria-label', 'Resize code and preview panels'); sp.tabIndex = 0;
+  body.insertBefore(sp, $('#cp-preview'));
+  const setW = (w, save) => { const tot = body.clientWidth; w = Math.max(240, Math.min(tot - 320, w)); body.style.setProperty('--cs-w', w + 'px'); sp.setAttribute('aria-valuenow', Math.round(w / Math.max(1, tot) * 100)); sp.setAttribute('aria-valuemin', 20); sp.setAttribute('aria-valuemax', 80); if(save){ try{ localStorage.setItem(SPK, String(Math.round(w / tot * 1000) / 1000)); }catch(e){} } return w; };
+  let saved = 0.45; try{ saved = parseFloat(localStorage.getItem(SPK)) || 0.45; }catch(e){}
+  code.setSplitWidth = setW; code.applySplitSaved = () => setW(body.clientWidth * saved);
+  sp.addEventListener('pointerdown', e => { e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add('drag'); document.body.classList.add('cs-dragging'); });
+  sp.addEventListener('pointermove', e => { if(!sp.classList.contains('drag')) return; const r = body.getBoundingClientRect(); setW(r.right - e.clientX); });
+  const endDrag = e => { if(sp.classList.contains('drag')){ sp.classList.remove('drag'); document.body.classList.remove('cs-dragging'); setW(parseFloat(body.style.getPropertyValue('--cs-w')) || 400, true); } };
+  sp.addEventListener('pointerup', endDrag); sp.addEventListener('pointercancel', endDrag);
+  sp.addEventListener('keydown', e => { const cur = parseFloat(body.style.getPropertyValue('--cs-w')) || body.clientWidth * saved; if(e.key === 'ArrowLeft'){ e.preventDefault(); setW(cur + 32, true); } else if(e.key === 'ArrowRight'){ e.preventDefault(); setW(cur - 32, true); } e.stopPropagation(); });
+  const mq = window.matchMedia('(min-width:1000px)');
+  const sync = () => { cv.classList.toggle('split', mq.matches); if(mq.matches){ if(tab === 'preview') code.showTab('html'); code.applySplitSaved(); } else body.style.removeProperty('--cs-w'); };
+  mq.addEventListener ? mq.addEventListener('change', sync) : mq.addListener(sync); window.addEventListener('resize', () => { if(mq.matches) code.applySplitSaved(); });
+  code.syncSplit = sync; setFont(fontSize()); sync();
+  cv.addEventListener('keydown', e => { if(e.altKey && !e.ctrlKey && !e.metaKey && ['1', '2', '3'].includes(e.key)){ e.preventDefault(); code.showTab(['html', 'css', 'preview'][+e.key - 1]); } });
+}
+function fontSize(){ let v = 13; try{ v = parseInt(localStorage.getItem(FSK)) || 13; }catch(e){} return Math.max(10, Math.min(24, v)); }
+function setFont(v){
+  v = Math.max(10, Math.min(24, Math.round(v))); const cv = $('#codeview'); cv.style.setProperty('--ce-fs', v + 'px'); cv.style.setProperty('--ce-lh', Math.round(v * 1.6) + 'px');
+  try{ localStorage.setItem(FSK, String(v)); }catch(e){} const d = $('#code-fs-dn'), u = $('#code-fs-up'); if(d) d.disabled = v <= 10; if(u) u.disabled = v >= 24;
+  if(inited){ ed.html.paint(); ed.css.paint(); } code.fontSize = v;
+}
+function setFoot(l, c, n){ const p = $('#cfo-pos'); if(p) p.textContent = 'Ln ' + l + ', Col ' + c; const q = $('#cfo-n'); if(q) q.textContent = n + (n === 1 ? ' line' : ' lines'); }
+function runLint(){
+  ['html', 'css'].forEach(k => { PROBLEMS[k] = ed[k].lint(); });
+  const p = PROBLEMS[tab] || [], b = $('#cfo-prob'); if(!b) return;
+  if(!p.length){ b.hidden = true; b.textContent = ''; $('#cfo-n').classList.remove('warn'); } else { b.hidden = false; b.textContent = '⚠ ' + p.length + (p.length === 1 ? ' problem' : ' problems') + ': line ' + p[0].line + ', ' + p[0].msg; b.title = 'Go to line ' + p[0].line; }
+  code.problems = {html:PROBLEMS.html.slice(), css:PROBLEMS.css.slice()};
+}
+function codeShortcut(e){
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if(mod && !e.altKey && k === 'f' && !e.shiftKey){ e.preventDefault(); openFind(false); return true; }
+  if(mod && !e.altKey && k === 'h'){ e.preventDefault(); openFind(true); return true; }
+  if(mod && e.shiftKey && k === 'f'){ e.preventDefault(); $('#code-format').click(); return true; }
+  if(mod && k === 's'){ e.preventDefault(); code.apply(false); return true; }
+  if(k === 'escape' && findBar && !findBar.hidden){ e.preventDefault(); closeFind(); return true; }
+  if(k === 'g' && mod){ e.preventDefault(); findStep(e.shiftKey ? -1 : 1); return true; }
+  if(e.key === 'F3'){ e.preventDefault(); findStep(e.shiftKey ? -1 : 1); return true; }
+  return false;
+}
+/* ---- find / replace (acts on the language tab you are editing) ---- */
+function curEd(){ return tab === 'preview' ? null : ed[tab]; }
+function matches(){
+  const e = curEd(), q = fq && fq.value; if(!e || !q) return []; const v = e.get(); const h = fcs ? v : v.toLowerCase(), n = fcs ? q : q.toLowerCase(); const out = []; let i = 0;
+  while(out.length < 20000 && (i = h.indexOf(n, i)) >= 0){ out.push(i); i += Math.max(1, n.length); } return out;
+}
+let cfIdx = -1;
+function cfReset(){ cfIdx = -1; const e = curEd(); e && e.clearMatch(); }
+function updateCount(){
+  const el = $('#cf-n'); if(!el) return; const m = matches(); const q = fq.value;
+  el.textContent = !q ? '' : !m.length ? 'No results' : (cfIdx >= 0 && cfIdx < m.length ? (cfIdx + 1) + ' of ' + m.length : m.length + (m.length === 1 ? ' result' : ' results')); el.classList.toggle('none', !!q && !m.length);
+  fq.classList.toggle('bad', !!q && !m.length);
+}
+function openFind(replace){
+  if(tab === 'preview'){ code.showTab('html'); }
+  findBar.hidden = false; const e = curEd(); const sel = e && e.selection;
+  if(sel && !sel.includes('\n') && sel.length < 200) fq.value = sel;
+  (replace ? fr : fq).focus(); (replace ? fr : fq).select(); cfReset(); updateCount();
+  if(fq.value && !replace) findStep(1);
+}
+function closeFind(){ findBar.hidden = true; const e = curEd(); if(e){ e.clearMatch(); e.focus(); } cfIdx = -1; }
+function findStep(dir){
+  const e = curEd(); if(!e || !fq.value){ updateCount(); return false; } const m = matches(); if(!m.length){ updateCount(); return false; }
+  const len = fq.value.length, ta = e.el; let from = dir > 0 ? ta.selectionEnd : ta.selectionStart; let idx;
+  if(dir > 0){ idx = m.findIndex(p => p >= from); if(idx < 0) idx = 0; } else { idx = -1; for(let i = m.length - 1; i >= 0; i--) if(m[i] < from) { idx = i; break; } if(idx < 0) idx = m.length - 1; }
+  cfIdx = idx; e.select(m[idx], m[idx] + len, false); updateCount(); return true;
+}
+function selectedIsMatch(){ const e = curEd(); if(!e || !fq.value) return false; const s = e.selection; return !!s && (fcs ? s === fq.value : s.toLowerCase() === fq.value.toLowerCase()); }
+function replaceOne(){
+  const e = curEd(); if(!e || !fq.value) return; if(!selectedIsMatch()){ findStep(1); return; }
+  const a = e.el.selectionStart; e.replaceRange(a, e.el.selectionEnd, fr.value); e.el.setSelectionRange(a + fr.value.length, a + fr.value.length); fr.focus(); cfIdx = -1; findStep(1); updateCount();
+}
+function replaceAll(){
+  const e = curEd(); if(!e || !fq.value) return; const m = matches(); if(!m.length){ updateCount(); A.toast('No matches to replace'); return; }
+  const v = e.get(), len = fq.value.length; let out = '', last = 0; m.forEach(p => { out += v.slice(last, p) + fr.value; last = p + len; }); out += v.slice(last);
+  e.replaceAll(out); fr.focus(); cfIdx = -1; updateCount(); A.toast('Replaced ' + m.length + (m.length === 1 ? ' match' : ' matches') + ' in ' + tab.toUpperCase());
 }
 function onEdit(){
-  dirtyCode = true; setStatus('Editing… changes sync to the canvas automatically', ''); updatePreview();
+  dirtyCode = true; editVer++; setStatus('Editing… changes sync to the canvas automatically', '');
+  if(A.pid && !A.conflict && A.saveStatus === 'saved') A.setSaveStatus('unsaved');
+  clearTimeout(previewTimer); previewTimer = setTimeout(updatePreview, 250);
+  clearTimeout(lintTimer); lintTimer = setTimeout(runLint, 350);
   clearTimeout(applyTimer); applyTimer = setTimeout(() => code.apply(true), 800);
+  if(findBar && !findBar.hidden){ cfIdx = -1; updateCount(); }
 }
-function setStatus(t, cls){ const s = $('#code-status'); s.textContent = t; s.className = 'code-status ' + (cls || ''); }
+function setStatus(t, cls){ const s = $('#code-status'); s.textContent = t; s.className = 'code-status ' + (cls || ''); const f = $('#cfo-n'); }
 function generate(){
   const p = A.exportParts(); lastGen = {html:p.html, css:p.css};
-  ed.html.set(p.html + '\n'); ed.css.set(p.css); dirtyCode = false;
-  setStatus('Synced with canvas', 'ok'); updatePreview();
+  ed.html.set(p.html + '\n'); ed.css.set(p.css); dirtyCode = false; A.codeStore = null; syncedSig = A.sig(A.snapshot());
+  setStatus('Synced with canvas', 'ok'); updatePreview(); runLint();
 }
+function loadStored(){ const c = A.codeStore; syncedSig = c.base; ed.html.set(c.html); ed.css.set(c.css); dirtyCode = false; setStatus('Your code is kept exactly as you wrote it', 'ok'); updatePreview(); runLint(); }
 function currentDoc(){
   const html = ed.html.get(), css = ed.css.get();
   return A.embedAssets(A.fullDoc(html, css, 'inline'));
 }
-function updatePreview(){ if(tab === 'preview' || true){ const f = $('#code-preview-frame'); f.srcdoc = currentDoc(); } }
+function updatePreview(){ clearTimeout(previewTimer); try{ const f = $('#code-preview-frame'); f.srcdoc = currentDoc(); }catch(e){ setStatus('Preview could not be built: ' + (e.message || 'error'), 'err'); } }
+code.updatePreview = updatePreview;
 code.showTab = function(t){
+  if(t === 'preview' && $('#codeview').classList.contains('split')) t = tab === 'preview' ? 'html' : tab;
   tab = t; $$('[data-ctab]').forEach(b => { const on = b.dataset.ctab === t; b.classList.toggle('active', on); b.setAttribute('aria-selected', on); });
   $$('.code-pane').forEach(p => p.classList.toggle('active', p.id === 'cp-' + t));
   $('#code-format').disabled = t === 'preview'; $('#code-copy').disabled = t === 'preview'; $('#code-dl').disabled = false;
-  if(t === 'preview') updatePreview(); else { ed[t].paint(); }
+  const fb = $('#code-find-btn'); if(fb) fb.disabled = t === 'preview';
+  const lg = $('#cfo-lang'); if(lg) lg.textContent = t === 'preview' ? 'Live preview' : t.toUpperCase();
+  if(t === 'preview') updatePreview(); else { ed[t].paint(); const el = ed[t].el; setFoot(...(() => { const v = el.value, p = el.selectionStart; const ls = v.lastIndexOf('\n', p - 1) + 1; return [lineOf(v, p), p - ls + 1, ed[t].lines]; })()); runLint(); if(findBar && !findBar.hidden){ cfReset(); updateCount(); } }
 };
-code.enter = function(){ init(); generate(); code.showTab(tab); };
+code.enter = function(){
+  init();
+  const cs = A.codeStore;
+  if(cs && cs.base === A.sig(A.snapshot())) loadStored(); else generate();
+  code.syncSplit && code.syncSplit(); code.showTab(tab);
+};
 let applying = false;
-code.onStateChanged = function(){ if(A.mode === 'code' && inited && !dirtyCode && !applying) generate(); };
+code.reset = function(){ clearTimeout(applyTimer); dirtyCode = false; if(inited && A.mode === 'code') code.enter(); };
+code.onStateChanged = function(){ if(A.mode === 'code' && inited && !dirtyCode && !applying && syncedSig !== A.sig(A.snapshot())) generate(); };
 
 /* ---------- parse code back into the canvas ---------- */
 async function parse(html, css){
@@ -2007,21 +2237,33 @@ code.parse = parse;
 code.apply = async function(silent){
   clearTimeout(applyTimer);
   if(!inited || !dirtyCode){ if(!silent) setStatus('Nothing to apply', ''); return; }
+  if(applying) { applyTimer = setTimeout(() => code.apply(silent), 200); return; }
+  const html = ed.html.get(), css = ed.css.get(), ver = editVer; applying = true;
   try{
-    const res = await parse(ed.html.get(), ed.css.get());
+    const res = await parse(html, css);
     A.state.artboard = Object.assign({}, A.state.artboard, res.ab); A.state.root = res.root;
     A.sel = A.sel.filter(id => A.find(id));
-    dirtyCode = false; // do not regenerate the editors: keep the caret and the author's formatting
-    applying = true; try{ A.commit(); } finally { applying = false; } dirtyCode = false;
-    setStatus('Applied to canvas ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}), 'ok');
+    try{ A.commit(); } catch(e){ throw e; }
+    A.codeStore = {html, css, base:A.sig(A.snapshot())}; syncedSig = A.codeStore.base;
+    if(ver === editVer){ dirtyCode = false; setStatus('Applied to canvas ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}), 'ok'); }
+    else { applyTimer = setTimeout(() => code.apply(true), 50); }   /* typed while parsing: apply again, never drop it */
+    A.dirty();
     if(!silent) A.ui.toast('Code applied to the canvas');
-  }catch(e){ setStatus('Could not apply: ' + (e.message || 'parse error'), 'err'); }
+  }catch(e){ setStatus('Could not apply: ' + (e.message || 'parse error') + '. Your code is untouched.', 'err'); if(!silent) A.ui.toast('Could not apply the code. Your code is untouched.', true); }
+  finally{ applying = false; }
 };
+A.codePending = () => inited && dirtyCode;
 
 /* ---------- toolbar actions ---------- */
 function curEditor(){ return ed[tab]; }
 $('#code-format').addEventListener('click', () => {
-  if(tab === 'preview') return; const e = ed[tab]; e.set(tab === 'html' ? fmtHTML(e.get()) : fmtCSS(e.get())); onEdit(); A.ui.toast('Formatted ' + tab.toUpperCase());
+  if(tab === 'preview') return; const e = ed[tab]; const src = e.get();
+  if(!src.trim()){ A.ui.toast('Nothing to format: ' + tab.toUpperCase() + ' is empty'); return; }
+  const probs = e.lint();
+  if(probs.length){ const p = probs[0]; A.ui.toast('Not formatted: ' + tab.toUpperCase() + ' has a problem on line ' + p.line + ' (' + p.msg + '). Your code is unchanged.', true); setStatus('Not formatted: line ' + p.line + ', ' + p.msg, 'err'); e.goto(p.line); return; }
+  let out; try{ out = tab === 'html' ? fmtHTML(src) : fmtCSS(src); }catch(err){ A.ui.toast('Could not format ' + tab.toUpperCase() + '. Your code is unchanged.', true); return; }
+  if(out === src){ A.ui.toast(tab.toUpperCase() + ' is already formatted'); return; }
+  e.replaceAll(out); A.ui.toast('Formatted ' + tab.toUpperCase());
 });
 $('#code-copy').addEventListener('click', async () => {
   if(tab === 'preview') return; const txt = ed[tab].get();
@@ -2037,7 +2279,7 @@ $('#code-dl').addEventListener('click', () => {
 $('#code-apply').addEventListener('click', () => { if(!dirtyCode){ A.ui.toast('Canvas already matches the code'); return; } code.apply(false); });
 $$('[data-ctab]').forEach(b => b.addEventListener('click', () => code.showTab(b.dataset.ctab)));
 
-code.leave = async function(){ if(dirtyCode) await code.apply(true); };
+code.leave = async function(){ if(dirtyCode){ clearTimeout(applyTimer); await code.apply(true); } };
 })();
 /* Pinaxel main: wiring, export/import, example project, boot */
 (function(){
@@ -2306,7 +2548,9 @@ A.setSaveStatus = function(s){
   el.title = tip; el.setAttribute('aria-label', SAVE_TEXT[s] + '. ' + tip);
 };
 let saveTimer = 0, retryTimer = 0, saveChain = Promise.resolve(), errToasted = false, saveCount = 0;
-A.isDirty = () => !!A.pid && A.snapshot() !== A.lastSaved;
+A.codeStore = null; A.lastSavedCode = '';
+A.codeKey = () => { const c = A.codeStore; return c ? A.sig(c.html + '\u0000' + c.css + '\u0000' + c.base) : ''; };
+A.isDirty = () => !!A.pid && (A.snapshot() !== A.lastSaved || A.codeKey() !== A.lastSavedCode || !!(A.codePending && A.codePending()));
 A.dirty = function(){
   if(!A.pid || A.conflict) return; clearTimeout(saveTimer);
   if(!A.isDirty()){ if(A.saveStatus !== 'saved'){ A.setSaveStatus('saved'); A.clearRecovery(A.pid); } return; }
@@ -2317,20 +2561,23 @@ A.saveNow = function(){ clearTimeout(saveTimer); const p = saveChain.then(doSave
 async function doSave(){
   const pid = A.pid; if(!pid) return true;
   if(A.conflict){ A.saveError = 'This project changed in another tab'; return false; }
-  const snap = A.snapshot(); const expect = A.rev;
-  if(snap === A.lastSaved){ if(A.saveStatus !== 'saved') A.setSaveStatus('saved'); return true; }
+  const expect = A.rev;
+  if(A.codePending && A.codePending()){ try{ await A.code.apply(true); }catch(e){} }
+  const snap = A.snapshot(); const snap2 = snap; if(A.codeStore && A.codeStore.base !== A.sig(snap)) A.codeStore = null;
+  const ckey = A.codeKey(); const cs = A.codeStore;
+  if(snap2 === A.lastSaved && ckey === A.lastSavedCode){ if(A.saveStatus !== 'saved' && !(A.codePending && A.codePending())) A.setSaveStatus('saved'); return true; }
   A.setSaveStatus('saving');
   const now = Date.now();
   try{
     const st = JSON.parse(snap);
     const meta = A.metaOf(pid, st, A.created, now); const prevM = A.metas.find(m => m.id === pid); if(prevM && prevM.legacySig) meta.legacySig = prevM.legacySig;
-    const newRev = await A.store.put(meta, {id:pid, schema:SCHEMA, app:'pinaxel', state:st, view:{zoom:A.view.zoom, x:A.view.x, y:A.view.y}}, expect);
+    const newRev = await A.store.put(meta, {id:pid, schema:SCHEMA, app:'pinaxel', state:st, view:{zoom:A.view.zoom, x:A.view.x, y:A.view.y}, code:cs ? {html:cs.html, css:cs.css, base:cs.base} : undefined}, expect);
     if(A.pid !== pid) return true;
     A.rev = newRev; meta.rev = newRev; A.newerRev = 0; announceSaved(pid, newRev);
-    A.lastSaved = snap; A.modified = now; setMeta(meta); A.clearRecovery(pid); errToasted = false; clearTimeout(retryTimer); A.saveError = '';
+    A.lastSaved = snap; A.lastSavedCode = ckey; A.modified = now; setMeta(meta); A.clearRecovery(pid); errToasted = false; clearTimeout(retryTimer); A.saveError = '';
     if(now - (A.lastRevAt || 0) >= A.REV_AUTO_MS){ A.lastRevAt = now; A.addRevision(pid, st, 'Autosave checkpoint', 'auto').catch(() => {}); }
     if(++saveCount % 25 === 0) A.checkQuota();
-    if(A.snapshot() !== snap){ A.setSaveStatus('unsaved'); clearTimeout(saveTimer); saveTimer = setTimeout(() => A.saveNow(), A.SAVE_DELAY); }
+    if(A.snapshot() !== snap || A.codeKey() !== A.lastSavedCode || (A.codePending && A.codePending())){ A.setSaveStatus('unsaved'); clearTimeout(saveTimer); saveTimer = setTimeout(() => A.saveNow(), A.SAVE_DELAY); }
     else A.setSaveStatus('saved');
     return true;
   }catch(e){ if(e && e.code === 'conflict') A.markConflict(e); else A.saveFail(e); return false; }
@@ -2384,11 +2631,14 @@ A.readProject = async function(id){
   return {meta:meta || A.metaOf(id, state, Date.now(), Date.now()), rec:m, state};
 };
 const histKeep = new Map();
-function applyProject(id, meta, state, view){
+function applyProject(id, meta, state, view, codeRec){
   if(A.pid && A.pid !== id){ histKeep.set(A.pid, {stack:A.hist.stack, idx:A.hist.idx}); if(histKeep.size > 5) histKeep.delete(histKeep.keys().next().value); }
   A.pid = id; A.state = state; A.created = meta.created; A.modified = meta.modified; A.sel = []; A.lastRevAt = 0; A.rev = meta.rev || 0; A.conflict = null; A.newerRev = 0; A.dismissed.delete(id); A.newerDismissed = 0;
   A.histReset(); const keep = histKeep.get(id); if(keep && keep.stack[keep.idx] === A.snapshot()){ A.hist.stack = keep.stack; A.hist.idx = keep.idx; }
-  A.lastSaved = A.snapshot(); A.saveError = ''; errToasted = false; clearTimeout(saveTimer); clearTimeout(retryTimer);
+  A.lastSaved = A.snapshot(); A.codeStore = null; A.lastSavedCode = '';
+  if(codeRec && typeof codeRec.html === 'string' && typeof codeRec.css === 'string' && codeRec.html.length + codeRec.css.length < 3e6 && codeRec.base === A.sig(A.lastSaved)){ A.codeStore = {html:codeRec.html, css:codeRec.css, base:codeRec.base}; A.lastSavedCode = A.codeKey(); }
+  if(A.code && A.code.reset) A.code.reset();
+  A.saveError = ''; errToasted = false; clearTimeout(saveTimer); clearTimeout(retryTimer);
   setMeta(meta); try{ localStorage.setItem(CURK, id); }catch(e){}
   A.setSaveStatus('saved'); A.ui.renderAssets(); A.refresh(true);
   if(view && isFinite(view.zoom) && isFinite(view.x) && isFinite(view.y)){ A.view.zoom = A.clamp(+view.zoom, 0.05, 8); A.view.x = +view.x; A.view.y = +view.y; A.applyView(); } else A.fit();
@@ -2423,7 +2673,7 @@ A.openProject = async function(id, o){
     }
     let r; try{ r = await A.readProject(id); }catch(e){ A.damaged.add(id); A.showDamaged(e); return false; }
     A.damaged.delete(id);
-    applyProject(id, r.meta, r.state, r.rec.view);
+    applyProject(id, r.meta, r.state, r.rec.view, r.rec.code);
     return true;
   }finally{ A.switching = false; }
 };
