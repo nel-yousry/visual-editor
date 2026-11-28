@@ -1,4 +1,4 @@
-# Atelier: visual HTML editor
+# Pinaxel: visual HTML editor
 
 A browser-based visual design studio. Draw, arrange and style elements on a canvas, edit the generated HTML and CSS in a code view, and export clean standalone HTML. Pure HTML, CSS and vanilla JavaScript. No backend, no build step, no dependencies.
 
