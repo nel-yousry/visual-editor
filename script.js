@@ -2302,7 +2302,7 @@ A.setSaveStatus = function(s){
   A.saveStatus = s; const el = $('#save-status'); if(!el) return;
   ['saving', 'unsaved', 'error', 'conflict'].forEach(c => el.classList.toggle(c, s === c));
   $('#save-text').textContent = SAVE_TEXT[s] || 'Saved';
-  const tip = s === 'saved' ? 'All changes are saved in this browser' : s === 'conflict' ? 'This project was saved in another tab. Your changes here are NOT saved and nothing was overwritten. Choose an option in the bar above.' : s === 'error' ? (A.saveError || 'Could not save') + '. Your changes are still open here. Export the project JSON to keep a copy.' : s === 'saving' ? 'Writing to browser storage…' : 'Changes will be saved in a moment';
+  const tip = s === 'saved' ? 'All changes are saved in this browser' : s === 'conflict' ? 'Not saved: this project was changed in another tab after you opened it. Your edits are still here and the other tab\'s version was not overwritten. Choose an option in the bar above.' : s === 'error' ? (A.saveError || 'Could not save') + '. Your changes are still open here. Export the project JSON to keep a copy.' : s === 'saving' ? 'Writing to browser storage…' : 'Changes will be saved in a moment';
   el.title = tip; el.setAttribute('aria-label', SAVE_TEXT[s] + '. ' + tip);
 };
 let saveTimer = 0, retryTimer = 0, saveChain = Promise.resolve(), errToasted = false, saveCount = 0;
@@ -2556,7 +2556,7 @@ function recoveryDialog(rec, meta, stored, rs){
     bd.querySelector('b').textContent = '“' + meta.name + '”';
     const ft = back.querySelector('footer');
     const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.onclick = async () => { b.disabled = true; ft.querySelectorAll('button').forEach(x => x.disabled = true); await fn(); back.remove(); res(); }; ft.appendChild(b); return b; };
-    mk('Discard recovery', 'outline', async () => { try{ await A.addRevision(rec.pid, rs, 'Discarded unsaved changes', 'recovery'); }catch(e){} A.removeRecovery(rec.key); A.toast('Recovery discarded. The last saved version is open.'); });
+    mk('Discard recovery', 'outline', async () => { try{ await A.addRevision(rec.pid, rs, 'Discarded unsaved changes', 'recovery'); }catch(e){} A.removeRecovery(rec.key); A.toast('Recovery discarded. The last saved version is open, and the discarded edits are kept in Version history.'); });
     const rb = mk('Recover changes', 'primary', async () => {
       if(A.pid !== rec.pid){ const ok = await A.openProject(rec.pid, {skipFlush:true}); if(!ok){ return; } }
       try{ if(stored) await A.addRevision(rec.pid, stored, 'Before recovering unsaved changes', 'recovery'); }catch(e){}
@@ -2614,7 +2614,7 @@ A.markConflict = function(e){
   A.conflict = {deleted:!!(e && e.deleted), rev:e && e.stored ? e.stored.rev : 0, at:Date.now()};
   clearTimeout(saveTimer); clearTimeout(retryTimer); A.saveError = A.conflict.deleted ? 'This project was deleted in another tab' : 'This project changed in another tab';
   A.setSaveStatus('conflict'); A.writeRecovery(); A.updateBanner();
-  A.toast(A.conflict.deleted ? 'This project was deleted in another tab. Your changes are kept here, nothing is saved yet.' : 'Another tab saved a newer version. Your changes here are NOT saved, and nothing was overwritten.', true);
+  A.toast(A.conflict.deleted ? 'This project was deleted in another tab. Your edits are kept in this tab but are not saved. Save them as a copy to keep them.' : 'Your latest edits were not saved: another tab saved a newer version first. Your edits are kept in this tab and nothing was overwritten.', true);
 };
 const banner = document.createElement('div'); banner.id = 'tab-banner'; banner.setAttribute('role', 'alert'); banner.hidden = true;
 $('#topbar').after(banner);
@@ -2625,9 +2625,9 @@ A.updateBanner = function(){
   banner.dataset.mode = mode; banner.hidden = !mode; document.body.classList.toggle('has-banner', !!mode);
   if(!mode){ banner.innerHTML = ''; return; }
   const msg = mode === 'conflict'
-    ? (A.conflict.deleted ? 'This project was deleted in another tab. Your changes here are kept but not saved.' : 'Another tab saved a newer version of this project. Your changes here are not saved, and nothing was overwritten.')
-    : mode === 'newer' ? 'A newer version of this project was saved in another tab.'
-    : 'This project is also open in another tab. Edit it in only one tab to avoid conflicting changes.';
+    ? (A.conflict.deleted ? 'This project was deleted in another tab, so your edits here cannot be saved to it. They are still in this tab. Save them as a copy to keep them.' : 'Your edits are not saved. Another tab saved a newer version of this project after you opened it, and saving yours would have erased that work. The newer version is untouched and your edits are still here. Choose what to do:')
+    : mode === 'newer' ? 'Another tab saved a newer version of this project. Load it to see the latest changes, or keep editing here (your next save will be blocked rather than overwrite it).'
+    : 'This project is also open in another tab. Editing it in both tabs can cause conflicting changes, so edit in one tab at a time. Nothing is wrong yet.';
   const btns = [];
   if(mode === 'conflict'){ btns.push(['copy', 'Save my work as a copy', 'primary']); if(!A.conflict.deleted){ btns.push(['reload', 'Load latest saved version', 'outline']); btns.push(['overwrite', 'Overwrite with mine…', 'outline danger']); } btns.push(['projects', 'Projects', 'outline']); }
   else if(mode === 'newer'){ btns.push(['reload', 'Load latest', 'primary']); btns.push(['keep', 'Keep editing', 'outline']); btns.push(['projects', 'Projects', 'outline']); }
@@ -2648,21 +2648,21 @@ A.conflictCopy = async function(){
   const oldPid = A.pid, st = JSON.parse(A.snapshot()), keep = A.conflict; st.name = A.cleanName(st.name + ' (conflicted copy)'); A.conflict = null;
   const id = await A.createProject(st.name, st, {skipFlush:true});
   if(!id){ A.conflict = keep; A.updateBanner(); return false; }
-  A.clearRecovery(oldPid); A.toast('Your changes are saved as "' + A.state.name + '". The original project keeps the other tab\'s version.'); return id;
+  A.clearRecovery(oldPid); A.toast('Your edits are saved as a new project, "' + A.state.name + '". The original project keeps the other tab\'s version.'); return id;
 };
 A.reloadLatest = async function(){
   const dirty = A.isDirty() || !!A.conflict;
-  if(dirty && !(await ask('Load the latest saved version?', 'The unsaved changes in this tab will be removed from the editor. A copy of them is kept in Version history so nothing is lost.', 'Load latest', true))) return false;
+  if(dirty && !(await ask('Load the latest saved version?', 'This replaces what you see here with the version saved in the other tab. Your unsaved edits from this tab are first kept in Version history (as "Unsaved changes from this tab"), so you can restore them later.', 'Load latest', true))) return false;
   const pid = A.pid;
-  if(dirty){ try{ await A.addRevision(pid, A.snapshot(), 'Unsaved changes from this tab (before loading latest)', 'recovery'); }catch(e){ A.toast('Could not keep a copy of your unsaved changes, so nothing was reloaded.', true); return false; } }
+  if(dirty){ try{ await A.addRevision(pid, A.snapshot(), 'Unsaved changes from this tab (before loading latest)', 'recovery'); }catch(e){ A.toast('Could not keep a safety copy of your unsaved edits, so nothing was reloaded and your edits are still here.', true); return false; } }
   clearTimeout(saveTimer); A.conflict = null; A.clearRecovery(pid);
   const ok = await A.openProject(pid, {force:true, skipFlush:true}); if(ok) A.toast('Loaded the latest saved version'); return ok;
 };
 A.conflictOverwrite = async function(){
-  if(!(await ask('Overwrite the newer version?', 'This replaces the version saved in the other tab with the one in this tab. The other tab\'s version is kept in Version history first.', 'Overwrite', true))) return false;
+  if(!(await ask('Overwrite the newer version?', 'This replaces the version saved in the other tab with the one in this tab, and the other tab\'s latest changes will no longer be the current version. Before that, the other version is kept in Version history ("Saved in another tab (before overwrite)") so you can restore it.', 'Overwrite', true))) return false;
   try{
     const cur = await A.readProject(A.pid); await A.addRevision(A.pid, cur.state, 'Saved in another tab (before overwrite)', 'restore');
-    A.rev = cur.meta.rev || 0; A.conflict = null; A.newerRev = 0; A.updateBanner(); A.setSaveStatus('unsaved'); const ok = await A.saveNow(); if(ok) A.toast('Saved. The other version is in Version history.'); return ok;
+    A.rev = cur.meta.rev || 0; A.conflict = null; A.newerRev = 0; A.updateBanner(); A.setSaveStatus('unsaved'); const ok = await A.saveNow(); if(ok) A.toast('Saved. The other tab\'s version is kept in Version history if you need it back.'); return ok;
   }catch(e){ A.toast('Could not overwrite safely. Nothing was changed.', true); A.markConflict({}); return false; }
 };
 
