@@ -199,6 +199,7 @@ A.usageMap = function(){
   const m = new Map(); const htmls = [];
   A.walk(A.state.root, n => { if(n.children) return; if(n.src && n.src.startsWith('asset:')){ const id = n.src.slice(6); m.set(id, (m.get(id)||0) + 1); } else if(n.type === 'html' && n.html) htmls.push(n.html); });
   if(htmls.length) A.assets.forEach(a => { const f = A.assetFile(a); htmls.forEach(h => { if(h.includes('assets/' + f)) m.set(a.id, (m.get(a.id)||0) + 1); }); });
+  if(A.extRefs) A.extRefs.forEach((c, id) => m.set(id, (m.get(id) || 0) + c));
   return m;
 };
 A.assetUses = id => A.usageMap().get(id) || 0;
@@ -248,7 +249,7 @@ A.insertAsset = function(a, at){
 };
 A.deleteAssets = async function(ids){
   for(const id of ids){ const a = A.assetById(id); if(!a) continue;
-    if(A.assetUsed(id)){ a.hidden = true; await A.idb.put(a); }
+    if(A.assetUsed(id) || (A.revRefs && A.revRefs.has(id))){ a.hidden = true; await A.idb.put(a); }
     else { A.assets = A.assets.filter(x => x.id !== id); A.assetTrash.set(id, a); await A.idb.del(id); }
     if(A.assetUI.sel === id) A.assetUI.sel = null;
   }
@@ -256,7 +257,7 @@ A.deleteAssets = async function(ids){
 };
 A.gcAssets = async function(){
   const use = A.usageMap();
-  for(const a of A.assets.slice()) if(a.hidden && !use.get(a.id)){ A.assets = A.assets.filter(x => x.id !== a.id); await A.idb.del(a.id); }
+  for(const a of A.assets.slice()) if(a.hidden && !use.get(a.id) && !(A.revRefs && A.revRefs.has(a.id))){ A.assets = A.assets.filter(x => x.id !== a.id); await A.idb.del(a.id); }
 };
 A.safeFile = function(name, id){
   let base = name.replace(/\.[a-z0-9]+$/i,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'image';
@@ -354,20 +355,11 @@ A.canUndo = () => A.hist.idx > 0;
 A.canRedo = () => A.hist.idx < A.hist.stack.length - 1;
 
 /* ---------- persistence ---------- */
-const KEY_P = 'atelier.project.v1', KEY_S = 'atelier.settings.v1';
-let saveTimer = null;
-A.dirty = function(){ A.setSaveStatus('saving'); clearTimeout(saveTimer); saveTimer = setTimeout(A.saveNow, 450); };
-A.saveNow = function(){
-  clearTimeout(saveTimer);
-  try{ localStorage.setItem(KEY_P, JSON.stringify(A.state)); A.setSaveStatus('saved'); return true; }
-  catch(e){ A.setSaveStatus('error'); return false; }
-};
+const KEY_S = 'atelier.settings.v1';
 A.saveSettings = () => { try{ localStorage.setItem(KEY_S, JSON.stringify(A.settings)); }catch(e){} };
-A.loadSaved = function(){
-  try{ const s = JSON.parse(localStorage.getItem(KEY_S) || 'null'); if(s) Object.assign(A.settings, s); }catch(e){}
-  try{ const p = JSON.parse(localStorage.getItem(KEY_P) || 'null'); if(p && Array.isArray(p.root)) return A.normalizeState(p); }catch(e){}
-  return null;
-};
+A.loadSettings = function(){ try{ const v = JSON.parse(localStorage.getItem(KEY_S) || 'null'); if(v) Object.assign(A.settings, v); }catch(e){} };
+/* project storage, auto-save and recovery live in the "Phase 5" section further down */
+A.dirty = function(){};
 A.normalizeState = function(p){
   const base = {name:'Untitled project', artboard:{w:1280,h:800,bg:'#ffffff',name:'Artboard'}, canvasBg:'', root:[]};
   const st = Object.assign(base, p); st.artboard = Object.assign(base.artboard, p.artboard || {});
@@ -646,10 +638,7 @@ A.refresh = function(full){
   A.renderCanvas(); A.renderOverlay(); A.ui.renderLayers(); A.ui.renderInspector(); A.ui.renderToolbar(); A.ui.renderFloat(); A.ui.scheduleAssets();
   if(A.code) A.code.onStateChanged();
 };
-A.setSaveStatus = function(s){
-  const el = $('#save-status'); el.classList.toggle('saving', s === 'saving'); el.classList.toggle('error', s === 'error');
-  $('#save-text').textContent = s === 'saving' ? 'Saving…' : s === 'error' ? 'Save failed' : 'Saved';
-};
+A.setSaveStatus = function(){};
 
 /* ---------- selection ---------- */
 A.select = function(ids, additive){
@@ -1060,7 +1049,8 @@ A.toggleHide = function(){ const t = A.topSel(); if(!t.length) return; const v =
 A.nudge = function(dx, dy){
   const t = A.topSel().filter(n => !A.effLocked(A.find(n.id))); if(!t.length) return; t.forEach(n => A.translate(n, dx, dy)); A.live(); A.dirtyNudge();
 };
-let nudgeT = null; A.dirtyNudge = () => { clearTimeout(nudgeT); nudgeT = setTimeout(A.commit, 350); };
+let nudgeT = null; A.dirtyNudge = () => { clearTimeout(nudgeT); nudgeT = setTimeout(() => { nudgeT = null; A.commit(); }, 350); };
+A.flushNudge = () => { if(nudgeT){ clearTimeout(nudgeT); nudgeT = null; A.commit(); } };
 
 A.align = function(mode){
   const tops = A.topSel().filter(n => !A.effLocked(A.find(n.id))); if(!tops.length) return;
@@ -1103,7 +1093,7 @@ window.addEventListener('keydown', e => {
   if(!$('#preview-layer').hidden) { if(e.key === 'Escape') A.ui.closePreview(); return; }
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   const codeMode = A.mode === 'code';
-  if(mod && k === 's'){ e.preventDefault(); if(A.saveNow()) A.ui.toast('Project saved locally'); return; }
+  if(mod && k === 's'){ e.preventDefault(); A.saveNow().then(ok => ok ? A.ui.toast('Project saved in this browser') : A.ui.toast((A.saveError || 'Save failed') + '. Your changes are still open.', true)); return; }
   if(mod && k === 'p'){ e.preventDefault(); A.ui.openPreview(); return; }
   if(codeMode) return;
   if(mod && k === 'z'){ e.preventDefault(); e.shiftKey ? A.redo() : A.undo(); return; }
@@ -1272,7 +1262,7 @@ ui.dialog = function({title, body, actions, wide, onOpen}){
 };
 ui.promptText = function(title, value, cb, label){
   const b = document.createElement('div'); b.innerHTML = `<input class="in" aria-label="${A.escAttr(label || title)}" value="${A.escAttr(value || '')}">`;
-  ui.dialog({title, body:b, actions:[{label:'Cancel'},{label:'Save', primary:true, run:() => { const v = b.querySelector('input').value.trim(); if(v) cb(v); }}]});
+  ui.dialog({title, body:b, actions:[{label:'Cancel'},{label:'Save', primary:true, run:() => { const v = b.querySelector('input').value.trim(); if(!v){ ui.toast('The name cannot be empty', true); return false; } cb(v); }}]});
   const i = b.querySelector('input'); setTimeout(() => i.select(), 40);
 };
 ui.confirm = function(title, text, okLabel, cb, danger){
@@ -1492,6 +1482,7 @@ ui.renderLayerActions = function(){
 ui.renderLayers = function(){
   ui.renderLayerActions();
   const host = $('#layers'); if(host.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+  const frag = document.createDocumentFragment();
   host.innerHTML = '';
   if(!A.state.root.length){ host.innerHTML = '<div class="empty">No layers yet.<br>Add elements from the toolbar.</div>'; return; }
   const selSet = new Set(A.sel);
@@ -1527,13 +1518,13 @@ ui.renderLayers = function(){
         row.classList.remove('drop-above', 'drop-below', 'drop-inside'); row.classList.add('drop-' + z); row.dataset.z = z; });
       row.addEventListener('dragleave', () => row.classList.remove('drop-above', 'drop-below', 'drop-inside'));
       row.addEventListener('drop', e => { e.preventDefault(); const z = row.dataset.z; row.classList.remove('drop-above', 'drop-below', 'drop-inside'); if(dragId && z){ if(z === 'inside') expanded.add(n.id); const ids = A.sel.includes(dragId) && A.sel.length > 1 ? A.sel.slice() : [dragId]; A.moveNodes(ids, n.id, z); } });
-      host.appendChild(row);
+      frag.appendChild(row);
       if(isG && open) draw(kidsA, depth + 1);
     }
   };
   // auto-expand ancestors of selected nodes
   A.sel.forEach(id => { const f = A.find(id); if(f) f.path.forEach(p => expanded.add(p.id)); });
-  draw(A.state.root, 0);
+  draw(A.state.root, 0); host.appendChild(frag);
   const se = host.querySelector('.layer.selected'); if(se && se.scrollIntoView) se.scrollIntoView({block:'nearest'});
 };
 function startRename(row, n){
@@ -1552,7 +1543,7 @@ ui.renderFloat = function(){
 ui.renderToolbar = function(){
   $('#btn-undo').disabled = !A.canUndo(); $('#btn-redo').disabled = !A.canRedo();
   $('#btn-undo').classList.toggle('disabled', !A.canUndo()); $('#btn-redo').classList.toggle('disabled', !A.canRedo());
-  $('#project-name').textContent = A.state.name;
+  $('#project-name').textContent = A.state.name; document.title = A.state.name + ' \u00b7 Pinaxel';
 };
 ui.toggleGrid = () => { A.settings.grid = !A.settings.grid; A.saveSettings(); A.renderCanvas(); ui.renderFloat(); };
 ui.toggleSnap = () => { A.settings.snap = !A.settings.snap; A.saveSettings(); ui.renderFloat(); ui.toast('Snap to grid ' + (A.settings.snap ? 'on' : 'off')); };
@@ -2077,15 +2068,12 @@ async function buildExample(){
   ];
   return {name:'Example: landing hero', artboard:{w:1280, h:800, bg:'#f6f5f1', name:'Landing page'}, canvasBg:'', root};
 }
-A.loadExample = async function(){
-  A.state = await buildExample(); A.sel = []; A.histReset(); A.saveNow(); A.refresh(true); ui.renderAssets(); A.fit();
-};
-A.newBlank = function(){
-  A.state = {name:'Untitled project', artboard:{w:1280, h:800, bg:'#ffffff', name:'Artboard'}, canvasBg:'', root:[]}; A.sel = []; A.histReset(); A.saveNow(); A.refresh(true); A.fit();
-};
+A.loadExample = async function(){ return A.createProject('Example: landing hero', await buildExample()); };
+A.newBlank = function(){ return A.createProject('Untitled project'); };
 A.resetWorkspace = async function(){
-  await A.idb.clear(); A.assets = []; try{ localStorage.removeItem('atelier.project.v1'); }catch(e){}
-  await A.loadExample(); ui.toast('Workspace reset');
+  try{ await A.store.clearAll(); }catch(e){ ui.toast('Could not clear browser storage. Nothing was deleted.', true); return; }
+  await A.idb.clear(); A.assets = []; A.metas = []; A.pid = null; A.clearRecovery(); try{ localStorage.removeItem('atelier.project.v1'); localStorage.removeItem('pinaxel.current.v1'); }catch(e){}
+  await A.loadExample(); await A.refreshRefs(); ui.toast('Workspace reset');
 };
 
 /* ---------- export / import ---------- */
@@ -2106,16 +2094,7 @@ function exportBundle(){
   A.assets.filter(a => a.src.startsWith('data:')).forEach(a => files.push({name:'assets/' + A.assetFile(a), data:A.dataUrlBytes(a.src)}));
   A.download(A.slug() + '-site.zip', A.makeZip(files), 'application/zip'); ui.toast('Site bundle downloaded');
 }
-async function importJSON(file){
-  try{
-    const data = JSON.parse(await file.text());
-    if(!data || !data.project || !Array.isArray(data.project.root)) throw new Error('bad');
-    await A.idb.clear(); A.assets = [];
-    for(const a of (data.assets || [])) if(a && a.id && a.src){ await A.addAsset(a); }
-    A.state = A.normalizeState(data.project); A.sel = []; A.histReset(); A.saveNow(); A.refresh(true); ui.renderAssets(); A.fit();
-    ui.toast('Imported “' + A.state.name + '”');
-  }catch(e){ ui.toast('That file is not a valid Pinaxel project JSON', true); }
-}
+async function importJSON(file){ return A.startImport(file); }
 $('#json-input').addEventListener('change', e => { const f = e.target.files[0]; if(f) importJSON(f); e.target.value = ''; });
 
 /* ---------- mode ---------- */
@@ -2155,10 +2134,10 @@ $('#project-name').onclick = () => {
   const btn = $('#project-name'); if(btn.dataset.editing) return;
   const i = document.createElement('input'); i.className = 'project-name-input'; i.value = A.state.name; i.setAttribute('aria-label', 'Project name');
   btn.dataset.editing = '1'; btn.hidden = true; btn.after(i); i.focus(); i.select();
-  const done = ok => { if(i._d) return; i._d = true; if(ok && i.value.trim() && i.value.trim() !== A.state.name){ A.state.name = i.value.trim().slice(0, 80); A.commit(); } i.remove(); btn.hidden = false; delete btn.dataset.editing; ui.renderToolbar(); };
+  const done = ok => { if(i._d) return; i._d = true; if(ok && i.value.trim() && i.value.trim() !== A.state.name){ A.renameProject(A.pid, i.value); } i.remove(); btn.hidden = false; delete btn.dataset.editing; ui.renderToolbar(); };
   i.onkeydown = e => { e.stopPropagation(); if(e.key === 'Enter') done(true); if(e.key === 'Escape') done(false); }; i.onblur = () => done(true);
 };
-ui.renameProject = () => { if(innerWidth <= 560){ ui.promptText('Rename project', A.state.name, v => { A.state.name = v.slice(0, 80); A.commit(); }); } else $('#project-name').click(); };
+ui.renameProject = () => { if(innerWidth <= 560){ ui.promptText('Rename project', A.state.name, v => { A.renameProject(A.pid, v); }); } else $('#project-name').click(); };
 
 $('#btn-export').onclick = e => ui.menu([
   {header:'Export'},
@@ -2169,20 +2148,24 @@ $('#btn-export').onclick = e => ui.menu([
   {label:'Site bundle (.zip)', icon:'download', run:exportBundle},
   {sep:true}, {header:'Project'},
   {label:'Import project JSON…', icon:'upload', run:() => $('#json-input').click()},
-  {label:'Save now', icon:'check', kbd:'Ctrl+S', run:() => { if(A.saveNow()) ui.toast('Project saved locally'); else ui.toast('Browser storage is full or blocked', true); }}
+  {label:'Save now', icon:'check', kbd:'Ctrl+S', run:() => { A.saveNow().then(ok => ok ? ui.toast('Project saved in this browser') : ui.toast((A.saveError || 'Save failed') + '. Your changes are still open.', true)); }}
 ], 0, 0, e.currentTarget);
 
 $('#btn-settings').onclick = e => ui.menu([
+  {label:'Projects…', icon:'layout', run:() => A.pm.open()},
+  {label:'New project…', icon:'plus', run:() => A.pm.newProject()},
   {label:'Rename project…', icon:'pencil', run:ui.renameProject},
+  {label:'Duplicate project', icon:'duplicate', run:async () => { const id = await A.duplicateProject(A.pid); if(id) ui.toast('Duplicated as "' + (A.metas.find(x => x.id === id) || {}).name + '"'); }},
+  {label:'Version history…', icon:'reset', run:() => A.historyDialog()},
+  {label:'Save checkpoint…', icon:'check', run:() => A.checkpointPrompt()},
   {label:'Light theme', icon: A.settings.theme === 'dark' ? 'sun' : 'moon', run:() => ui.setTheme(A.settings.theme === 'dark' ? 'light' : 'dark')},
   {label:'Show grid', checked:A.settings.grid, kbd:"Ctrl+'", run:ui.toggleGrid},
   {label:'Snap to grid', checked:A.settings.snap, kbd:'Ctrl+;', run:ui.toggleSnap},
   {label:'Smart guides and snapping', checked:A.settings.guides, run:() => { A.settings.guides = !A.settings.guides; A.saveSettings(); ui.toast('Smart guides ' + (A.settings.guides ? 'on' : 'off')); }},
   {label:'Fullscreen', icon:'fullscreen', kbd:'Shift+F', run:ui.toggleFullscreen},
   {sep:true},
-  {label:'Load example project', icon:'layout', run:() => ui.confirm('Load example project', 'This replaces the current canvas. You can undo it afterwards.', 'Load example', async () => { const keep = A.state; const ex = await buildExample(); A.state = ex; A.sel = []; A.commit(); A.fit(); })},
-  {label:'New blank project', icon:'plus', run:() => ui.confirm('New blank project', 'This clears the canvas. You can undo it afterwards.', 'Clear canvas', () => { A.state = {name:'Untitled project', artboard:{w:1280, h:800, bg:'#ffffff', name:'Artboard'}, canvasBg:'', root:[]}; A.sel = []; A.commit(); A.fit(); })},
-  {label:'Reset workspace…', icon:'reset', danger:true, run:() => ui.confirm('Reset workspace', 'Deletes the saved project, history and every uploaded asset, then restores the example project. This cannot be undone.', 'Reset everything', A.resetWorkspace, true)},
+  {label:'Create example project', icon:'layout', run:() => A.loadExample().then(id => id && ui.toast('Created the example project'))},
+  {label:'Reset workspace…', icon:'reset', danger:true, run:() => ui.confirm('Reset workspace', 'Deletes EVERY project, all version history and every uploaded asset in this browser, then creates one example project. This cannot be undone.', 'Reset everything', A.resetWorkspace, true)},
   {sep:true},
   {label:'Keyboard shortcuts', icon:'keyboard', kbd:'?', run:ui.shortcutsDialog}
 ], 0, 0, e.currentTarget);
@@ -2204,21 +2187,465 @@ $('#asset-url').onclick = () => ui.promptText('Add image from URL', '', async u 
 }, 'Image URL');
 $('#asset-clean').onclick = () => ui.cleanUnused();
 document.addEventListener('fullscreenchange', () => setTimeout(() => A.fit(), 120));
-window.addEventListener('beforeunload', () => { if(A.state) A.saveNow(); });
+
+/* ======================================================================
+   Phase 5: projects, browser-local storage, auto-save, recovery, history
+   Everything here is stored in THIS browser only (IndexedDB + a small
+   localStorage recovery slot). There is no backend and no cloud sync.
+   ====================================================================== */
+const SCHEMA = 2, RK = 'pinaxel.recovery.v1', CURK = 'pinaxel.current.v1', SORTK = 'pinaxel.pmsort.v1';
+A.SCHEMA = SCHEMA; A.SAVE_DELAY = 600; A.REV_AUTO_MS = 10 * 60 * 1000; A.REV_MAX = 40;
+
+/* ---- storage layer (single place to swap for a backend later) ---- */
+A.store = (function(){
+  let db = null, tried = null; const api = {ok:true, fail:null, failOnce:false, err:''};
+  const open = () => tried || (tried = new Promise(res => {
+    try{
+      const rq = indexedDB.open('pinaxel-projects', 1);
+      rq.onupgradeneeded = () => { const d = rq.result; d.createObjectStore('meta', {keyPath:'id'}); d.createObjectStore('proj', {keyPath:'id'}); d.createObjectStore('revs', {keyPath:'rid'}).createIndex('pid', 'pid'); };
+      rq.onsuccess = () => { db = rq.result; db.onversionchange = () => { db.close(); db = null; tried = null; }; res(db); };
+      rq.onerror = rq.onblocked = () => { api.ok = false; api.err = 'IndexedDB is blocked'; res(null); };
+    }catch(e){ api.ok = false; api.err = String((e && e.message) || e); res(null); }
+  }));
+  const run = async (stores, mode, fn) => {
+    const d = await open();
+    if(!d) throw Object.assign(new Error('Browser storage is unavailable or blocked'), {code:'unavailable'});
+    if(mode === 'readwrite' && api.fail){ const f = api.fail; if(api.failOnce) api.fail = null; throw (f === 'quota' ? new DOMException('Simulated quota failure', 'QuotaExceededError') : new Error('Simulated storage failure')); }
+    return new Promise((res, rej) => {
+      let out, t; try{ t = d.transaction(stores, mode); out = fn(t); }catch(e){ rej(e); return; }
+      t.oncomplete = () => res(out && typeof out === 'object' && 'result' in out ? out.result : out);
+      t.onerror = () => rej(t.error || new Error('Storage error')); t.onabort = () => rej(t.error || new Error('Storage transaction aborted'));
+    });
+  };
+  const S = (t, n) => t.objectStore(n);
+  api.available = async () => !!(await open());
+  api.listMeta = () => run(['meta'], 'readonly', t => S(t, 'meta').getAll());
+  api.getMeta = id => run(['meta'], 'readonly', t => S(t, 'meta').get(id));
+  api.getProj = id => run(['proj'], 'readonly', t => S(t, 'proj').get(id));
+  /* meta and content are written in ONE transaction: both land or neither does */
+  api.put = (meta, rec) => run(['meta', 'proj'], 'readwrite', t => { S(t, 'proj').put(rec); return S(t, 'meta').put(meta); });
+  api.del = id => run(['meta', 'proj', 'revs'], 'readwrite', t => {
+    S(t, 'meta').delete(id); S(t, 'proj').delete(id);
+    const c = S(t, 'revs').index('pid').openKeyCursor(IDBKeyRange.only(id));
+    c.onsuccess = () => { const cur = c.result; if(cur){ S(t, 'revs').delete(cur.primaryKey); cur.continue(); } };
+    return true;
+  });
+  api.clearAll = () => run(['meta', 'proj', 'revs'], 'readwrite', t => { S(t, 'meta').clear(); S(t, 'proj').clear(); S(t, 'revs').clear(); return true; });
+  api.addRev = rec => run(['revs'], 'readwrite', t => S(t, 'revs').put(rec));
+  api.delRev = rid => run(['revs'], 'readwrite', t => S(t, 'revs').delete(rid));
+  api.getRev = rid => run(['revs'], 'readonly', t => S(t, 'revs').get(rid));
+  api.listRevs = pid => run(['revs'], 'readonly', t => S(t, 'revs').index('pid').getAll(IDBKeyRange.only(pid))).then(a => a.map(r => ({rid:r.rid, pid:r.pid, ts:r.ts, label:r.label, kind:r.kind, n:r.n, assets:r.assets || [], sig:r.sig})));
+  api.allRevAssets = () => run(['revs'], 'readonly', t => S(t, 'revs').getAll()).then(a => a.flatMap(r => r.assets || []));
+  api.rawProj = rec => run(['proj'], 'readwrite', t => S(t, 'proj').put(rec)); /* test hook: write damaged data */
+  return api;
+})();
+
+/* ---- schema, validation, helpers ---- */
+A.sig = s => { let h = 5381; for(let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return s.length + ':' + (h >>> 0).toString(36); };
+A.countOf = st => { let n = 0; A.walk(st.root, () => { n++; }); return n; };
+A.stateAssets = st => {
+  const ids = new Set(), htmls = [];
+  A.walk(st.root, n => { if(typeof n.src === 'string' && n.src.startsWith('asset:')) ids.add(n.src.slice(6)); else if(n.type === 'html' && n.html) htmls.push(n.html); });
+  if(htmls.length) A.assets.forEach(a => { const f = A.assetFile(a); if(htmls.some(h => h.includes('assets/' + f))) ids.add(a.id); });
+  return [...ids];
+};
+A.metaOf = (id, st, created, modified) => ({id, name:st.name, created, modified, w:st.artboard.w, h:st.artboard.h, n:A.countOf(st), assets:A.stateAssets(st), schema:SCHEMA});
+A.validateRec = rec => {
+  if(!rec || typeof rec !== 'object') return 'The saved data is empty';
+  const st = rec.schema == null && Array.isArray(rec.root) ? rec : rec.state;
+  if(!st || typeof st !== 'object' || !Array.isArray(st.root)) return 'The saved project has no layer list';
+  if(rec.schema > SCHEMA) return 'It was saved by a newer version of Pinaxel (schema ' + rec.schema + ')';
+  return '';
+};
+/* migrations: add a step per schema bump. v1 = bare editor state (old single-project save), v2 = envelope {id, schema, state, view} */
+A.migrate = rec => {
+  if(rec.schema == null && Array.isArray(rec.root)) rec = {schema:1, state:rec};
+  let s = rec.schema || 1;
+  if(s < 2){ s = 2; }
+  return Object.assign({}, rec, {schema:s});
+};
+A.blankState = name => ({name, artboard:{w:1280, h:800, bg:'#ffffff', name:'Artboard'}, canvasBg:'', root:[]});
+A.cleanName = (v, fallback) => { v = String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80); return v || fallback || ''; };
+A.metas = [];
+A.uniqueProjectName = (base, exceptId) => {
+  base = A.cleanName(base, 'Untitled project'); const taken = new Set(A.metas.filter(m => m.id !== exceptId).map(m => m.name.toLowerCase()));
+  if(!taken.has(base.toLowerCase())) return base;
+  const root = base.replace(/\s*\(\d+\)$/, ''); let i = 2, c; do { c = (root + ' (' + i++ + ')').slice(0, 80); } while(taken.has(c.toLowerCase()));
+  return c;
+};
+const setMeta = m => { const i = A.metas.findIndex(x => x.id === m.id); if(i >= 0) A.metas[i] = m; else A.metas.push(m); };
+A.refreshRefs = async () => {
+  try{ A.metas = await A.store.listMeta(); }catch(e){}
+  A.extRefs = new Map(); A.metas.forEach(m => { if(m.id !== A.pid) (m.assets || []).forEach(id => A.extRefs.set(id, (A.extRefs.get(id) || 0) + 1)); });
+  try{ A.revRefs = new Set(await A.store.allRevAssets()); }catch(e){ A.revRefs = A.revRefs || new Set(); }
+};
+A.extRefs = new Map(); A.revRefs = new Set();
+
+/* ---- save status + auto-save ---- */
+A.pid = null; A.created = 0; A.modified = 0; A.lastSaved = ''; A.saveStatus = 'saved'; A.saveError = '';
+const SAVE_TEXT = {saved:'Saved', saving:'Saving…', unsaved:'Unsaved changes', error:'Save failed'};
+A.setSaveStatus = function(s){
+  A.saveStatus = s; const el = $('#save-status'); if(!el) return;
+  ['saving', 'unsaved', 'error'].forEach(c => el.classList.toggle(c, s === c));
+  $('#save-text').textContent = SAVE_TEXT[s] || 'Saved';
+  const tip = s === 'saved' ? 'All changes are saved in this browser' : s === 'error' ? (A.saveError || 'Could not save') + '. Your changes are still open here. Export the project JSON to keep a copy.' : s === 'saving' ? 'Writing to browser storage…' : 'Changes will be saved in a moment';
+  el.title = tip; el.setAttribute('aria-label', SAVE_TEXT[s] + '. ' + tip);
+};
+let saveTimer = 0, retryTimer = 0, saveChain = Promise.resolve(), errToasted = false, saveCount = 0;
+A.isDirty = () => !!A.pid && A.snapshot() !== A.lastSaved;
+A.dirty = function(){
+  if(!A.pid) return; clearTimeout(saveTimer);
+  if(!A.isDirty()){ if(A.saveStatus !== 'saved'){ A.setSaveStatus('saved'); A.clearRecovery(A.pid); } return; }
+  A.setSaveStatus('unsaved'); saveTimer = setTimeout(() => A.saveNow(), A.SAVE_DELAY);
+};
+/* saves are chained, so two writes never overlap and the newest state always lands last */
+A.saveNow = function(){ clearTimeout(saveTimer); const p = saveChain.then(doSave); saveChain = p.catch(() => {}); return p; };
+async function doSave(){
+  const pid = A.pid; if(!pid) return true;
+  const snap = A.snapshot();
+  if(snap === A.lastSaved){ if(A.saveStatus !== 'saved') A.setSaveStatus('saved'); return true; }
+  A.setSaveStatus('saving');
+  const now = Date.now();
+  try{
+    const st = JSON.parse(snap);
+    const meta = A.metaOf(pid, st, A.created, now);
+    await A.store.put(meta, {id:pid, schema:SCHEMA, app:'pinaxel', state:st, view:{zoom:A.view.zoom, x:A.view.x, y:A.view.y}});
+    if(A.pid !== pid) return true;
+    A.lastSaved = snap; A.modified = now; setMeta(meta); A.clearRecovery(pid); errToasted = false; clearTimeout(retryTimer); A.saveError = '';
+    if(now - (A.lastRevAt || 0) >= A.REV_AUTO_MS){ A.lastRevAt = now; A.addRevision(pid, st, 'Autosave checkpoint', 'auto').catch(() => {}); }
+    if(++saveCount % 25 === 0) A.checkQuota();
+    if(A.snapshot() !== snap){ A.setSaveStatus('unsaved'); clearTimeout(saveTimer); saveTimer = setTimeout(() => A.saveNow(), A.SAVE_DELAY); }
+    else A.setSaveStatus('saved');
+    return true;
+  }catch(e){ A.saveFail(e); return false; }
+}
+A.saveFail = function(e){
+  const q = e && (e.name === 'QuotaExceededError' || /quota/i.test(String(e.message)));
+  A.saveError = q ? 'Browser storage is full' : (e && e.code === 'unavailable') ? 'Browser storage is unavailable or blocked' : 'Could not write to browser storage';
+  A.setSaveStatus('error'); A.writeRecovery();
+  if(!errToasted){ errToasted = true; A.toast(A.saveError + '. Your changes are kept in this tab and I will keep retrying. Export the project JSON to be safe.', true); }
+  clearTimeout(retryTimer); retryTimer = setTimeout(() => { if(A.isDirty()) A.saveNow(); }, 8000);
+};
+A.checkQuota = async () => { try{ const e = await navigator.storage.estimate(); if(e.quota && e.usage / e.quota > 0.8) A.toast('Browser storage is ' + Math.round(e.usage / e.quota * 100) + '% full. Delete unused projects or assets, or export JSON backups.', true); return e; }catch(x){ return null; } };
+
+/* ---- recovery (localStorage slot, written only when changes are not safely stored) ---- */
+A.writeRecovery = () => { if(!A.pid) return false; try{ localStorage.setItem(RK, JSON.stringify({pid:A.pid, ts:Date.now(), name:A.state.name, base:A.modified, state:A.state})); return true; }catch(e){ return false; } };
+A.readRecovery = () => { try{ const r = JSON.parse(localStorage.getItem(RK) || 'null'); return r && r.pid && r.state && Array.isArray(r.state.root) ? r : null; }catch(e){ return null; } };
+A.clearRecovery = pid => { try{ const raw = localStorage.getItem(RK); if(!raw) return; if(!pid){ localStorage.removeItem(RK); return; } let r = null; try{ r = JSON.parse(raw); }catch(e){} if(!r || r.pid === pid) localStorage.removeItem(RK); }catch(e){} };
+const lastChance = () => { if(A.pid && A.isDirty() && !A.switching){ A.writeRecovery(); A.saveNow(); } };
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden') lastChance(); });
+window.addEventListener('pagehide', lastChance); window.addEventListener('beforeunload', lastChance);
+
+/* ---- revisions (persistent history) ---- */
+A.addRevision = async function(pid, st, label, kind){
+  const snap = typeof st === 'string' ? st : JSON.stringify(st), sig = A.sig(snap), parsed = JSON.parse(snap);
+  const list = await A.store.listRevs(pid); const last = list.slice().sort((a, b) => b.ts - a.ts)[0];
+  if(last && last.sig === sig){ if(kind !== 'manual') return null; return Object.assign({same:true}, last); }
+  const rec = {rid:'r' + A.uid(), pid, ts:Date.now(), label, kind, n:A.countOf(parsed), assets:A.stateAssets(parsed), sig, state:parsed};
+  await A.store.addRev(rec);
+  list.push(rec);
+  if(list.length > A.REV_MAX){
+    const byAge = list.slice().sort((a, b) => a.ts - b.ts); const drop = [...byAge.filter(r => r.kind === 'auto'), ...byAge.filter(r => r.kind !== 'auto')].filter(r => r.rid !== rec.rid).slice(0, list.length - A.REV_MAX);
+    for(const r of drop) await A.store.delRev(r.rid).catch(() => {});
+  }
+  A.refreshRefs();
+  return rec;
+};
+
+/* ---- opening, creating, switching ---- */
+A.damaged = new Set(); A.switching = false;
+A.readProject = async function(id){
+  const [meta, rec] = await Promise.all([A.store.getMeta(id), A.store.getProj(id)]);
+  const fail = (m, raw) => Object.assign(new Error(m), {raw:raw || rec, id});
+  if(!meta && !rec) throw fail('That project no longer exists');
+  const bad = A.validateRec(rec); if(bad) throw fail(bad);
+  const m = A.migrate(rec); let state;
+  try{ state = A.normalizeState(m.state); }catch(e){ throw fail('The project data could not be read'); }
+  return {meta:meta || A.metaOf(id, state, Date.now(), Date.now()), rec:m, state};
+};
+const histKeep = new Map();
+function applyProject(id, meta, state, view){
+  if(A.pid && A.pid !== id){ histKeep.set(A.pid, {stack:A.hist.stack, idx:A.hist.idx}); if(histKeep.size > 5) histKeep.delete(histKeep.keys().next().value); }
+  A.pid = id; A.state = state; A.created = meta.created; A.modified = meta.modified; A.sel = []; A.lastRevAt = 0;
+  A.histReset(); const keep = histKeep.get(id); if(keep && keep.stack[keep.idx] === A.snapshot()){ A.hist.stack = keep.stack; A.hist.idx = keep.idx; }
+  A.lastSaved = A.snapshot(); A.saveError = ''; errToasted = false; clearTimeout(saveTimer); clearTimeout(retryTimer);
+  setMeta(meta); try{ localStorage.setItem(CURK, id); }catch(e){}
+  A.setSaveStatus('saved'); A.ui.renderAssets(); A.refresh(true);
+  if(view && isFinite(view.zoom) && isFinite(view.x) && isFinite(view.y)){ A.view.zoom = A.clamp(+view.zoom, 0.05, 8); A.view.x = +view.x; A.view.y = +view.y; A.applyView(); } else A.fit();
+  document.title = state.name + ' · Pinaxel';
+  A.refreshRefs();
+  A.store.listRevs(id).then(l => { const last = l.sort((a, b) => b.ts - a.ts)[0]; A.lastRevAt = last ? last.ts : 0; if(!last || last.sig !== A.sig(A.lastSaved) && Date.now() - last.ts > A.REV_AUTO_MS){ A.lastRevAt = Date.now(); A.addRevision(id, A.lastSaved, 'Opened project', 'auto').catch(() => {}); } }).catch(() => {});
+}
+function ask(title, text, okLabel, danger){
+  return new Promise(res => { let done = false; const fin = v => { if(!done){ done = true; res(v); } };
+    const d = A.ui.dialog({title, body:'<p>' + A.esc(text) + '</p>', actions:[{label:'Cancel', run:() => { fin(false); }}, {label:okLabel, primary:true, danger, run:() => { fin(true); }}]});
+    const back = d.el.parentNode; new MutationObserver(() => { if(!back.isConnected) fin(false); }).observe(back.parentNode, {childList:true}); });
+}
+A.flush = async function(){
+  if(A.mode === 'code') await A.setMode('visual');
+  if(A.editing) A.endEdit();
+  A.flushNudge();
+  clearTimeout(saveTimer);
+  return A.saveNow();
+};
+A.showDamaged = function(e){
+  const b = document.createElement('div');
+  b.innerHTML = '<p>This project could not be opened: ' + A.esc(e.message) + '.</p><p>Nothing was changed or deleted. Your other projects are fine. You can download the raw saved data to inspect or repair it.</p>';
+  A.ui.dialog({title:'Project could not be opened', body:b, actions:[{label:'Close'}, {label:'Download raw data', primary:true, run:() => { try{ A.download('damaged-project-' + (e.id || 'data') + '.json', JSON.stringify(e.raw == null ? null : e.raw), 'application/json'); }catch(x){} return false; }}]});
+};
+A.openProject = async function(id, o){
+  o = o || {}; if(A.switching) return false; A.switching = true;
+  try{
+    if(id === A.pid && !o.force) return true;
+    if(A.pid && !o.skipFlush){
+      const ok = await A.flush();
+      if(!ok && !(await ask('Current project is not saved', 'Browser storage rejected the last save (' + A.saveError + '). An emergency copy is kept and offered for recovery the next time Pinaxel opens. Switch projects anyway?', 'Switch anyway', true))) return false;
+    }
+    let r; try{ r = await A.readProject(id); }catch(e){ A.damaged.add(id); A.showDamaged(e); return false; }
+    A.damaged.delete(id);
+    applyProject(id, r.meta, r.state, r.rec.view);
+    return true;
+  }finally{ A.switching = false; }
+};
+A.createProject = async function(name, state, o){
+  o = o || {};
+  if(A.pid && !o.skipFlush){ const ok = await A.flush(); if(!ok && !(await ask('Current project is not saved', 'Browser storage rejected the last save (' + A.saveError + '). Create the new project anyway? An emergency copy of the current one is kept for recovery.', 'Continue', true))) return null; }
+  const id = 'p' + A.uid() + Math.random().toString(36).slice(2, 5), now = Date.now();
+  const st = state || A.blankState(''); st.name = A.uniqueProjectName(name || st.name || 'Untitled project');
+  const s = A.normalizeState(st); const meta = A.metaOf(id, s, now, now);
+  try{ await A.store.put(meta, {id, schema:SCHEMA, app:'pinaxel', state:s}); }catch(e){ A.toast('Could not create the project: ' + (e && e.name === 'QuotaExceededError' ? 'browser storage is full' : 'browser storage failed') + '. Nothing was changed.', true); return null; }
+  setMeta(meta);
+  if(o.open === false) return id;
+  return (await A.openProject(id, {skipFlush:true})) ? id : null;
+};
+A.duplicateProject = async function(id){
+  if(id === A.pid){ const ok = await A.flush(); if(!ok){ A.toast('Save failed, so the copy would be out of date. Nothing was duplicated.', true); return null; } }
+  let r; try{ r = await A.readProject(id); }catch(e){ A.showDamaged(e); return null; }
+  const nid = 'p' + A.uid() + Math.random().toString(36).slice(2, 5), now = Date.now();
+  const st = JSON.parse(JSON.stringify(r.state)); st.name = A.uniqueProjectName(r.state.name + ' Copy');
+  const meta = A.metaOf(nid, st, now, now);
+  try{ await A.store.put(meta, {id:nid, schema:SCHEMA, app:'pinaxel', state:st, view:r.rec.view}); }catch(e){ A.toast('Could not duplicate the project (browser storage ' + (e && e.name === 'QuotaExceededError' ? 'is full' : 'failed') + ').', true); return null; }
+  setMeta(meta); A.refreshRefs(); return nid;
+};
+A.renameProject = async function(id, name){
+  const nm = A.cleanName(name); if(!nm){ A.toast('A project name cannot be empty', true); return false; }
+  const uniq = A.uniqueProjectName(nm, id); if(uniq !== nm) A.toast('That name is taken, so it is now "' + uniq + '"');
+  if(id === A.pid){ if(uniq !== A.state.name){ A.state.name = uniq; A.commit(); } document.title = uniq + ' · Pinaxel'; return true; }
+  try{
+    const r = await A.readProject(id); r.rec.state.name = uniq; r.state.name = uniq; const meta = Object.assign({}, r.meta, {name:uniq, modified:Date.now()});
+    await A.store.put(meta, Object.assign({}, r.rec, {id, state:r.state})); setMeta(meta); return true;
+  }catch(e){ A.toast('Could not rename the project. Nothing was changed.', true); return false; }
+};
+A.deleteProject = async function(id){
+  let meta; try{ meta = await A.store.getMeta(id); }catch(e){ A.toast('Browser storage is unavailable. Nothing was deleted.', true); return false; }
+  if(!meta){ A.toast('That project is already gone'); await A.refreshRefs(); return true; }
+  try{ await A.store.del(id); }catch(e){ A.toast('Could not delete "' + meta.name + '". It is still saved.', true); return false; }
+  A.metas = A.metas.filter(m => m.id !== id); A.damaged.delete(id); A.clearRecovery(id);
+  if(id === A.pid){
+    A.pid = null; clearTimeout(saveTimer);
+    const next = A.metas.slice().sort((a, b) => b.modified - a.modified)[0];
+    let ok = false; if(next) ok = await A.openProject(next.id, {skipFlush:true});
+    if(!ok) await A.createProject('Untitled project', null, {skipFlush:true});
+  }
+  await A.refreshRefs(); A.gcAssets(); A.toast('Deleted "' + meta.name + '"'); return true;
+};
+A.importProjectData = async function(data){
+  if(!data || !data.project || !Array.isArray(data.project.root)) throw new Error('bad');
+  for(const a of (data.assets || [])) if(a && a.id && a.src && !A.assetById(a.id)) await A.addAsset(a);
+  const st = A.normalizeState(data.project); return A.createProject(st.name + ' (imported)', st);
+};
+
+/* ---- boot: migrate old single-project save, choose project, offer recovery ---- */
+A.bootProjects = async function(buildExample){
+  let metas = [], okStore = true;
+  try{ if(!(await A.store.available())) throw new Error('x'); metas = await A.store.listMeta(); }catch(e){ okStore = false; }
+  if(!okStore){
+    A.pid = 'p' + A.uid(); A.created = Date.now(); A.state = await buildExample(); A.histReset(); A.lastSaved = ''; A.saveError = 'Browser storage is unavailable or blocked';
+    A.setSaveStatus('error'); A.toast('Browser storage is unavailable. You can edit, but nothing is saved. Export the project JSON to keep your work.', true); return;
+  }
+  A.metas = metas;
+  if(!metas.length){
+    let st = null;
+    try{ const p = JSON.parse(localStorage.getItem('atelier.project.v1') || 'null'); if(p && Array.isArray(p.root)) st = A.normalizeState(p); }catch(e){}
+    if(!st) st = await buildExample();
+    const id = await A.createProject(st.name || 'My first project', st, {skipFlush:true, open:false}); metas = A.metas;
+    if(!id) { A.state = st; A.pid = 'p' + A.uid(); A.histReset(); A.saveNow(); return; }
+  }
+  let want = null; try{ want = localStorage.getItem(CURK); }catch(e){}
+  const rec = A.readRecovery();
+  const order = [...metas].sort((a, b) => b.modified - a.modified); if(rec && metas.some(m => m.id === rec.pid)) want = rec.pid;
+  if(want){ const i = order.findIndex(m => m.id === want); if(i > 0) order.unshift(order.splice(i, 1)[0]); }
+  let opened = false;
+  for(const m of order){ if(await A.openProject(m.id, {skipFlush:true, force:true})){ opened = true; break; } }
+  if(!opened){ A.toast('No saved project could be opened. The damaged data was left untouched.', true); await A.createProject('Untitled project', null, {skipFlush:true}); }
+  await A.checkRecovery(rec);
+};
+A.checkRecovery = async function(rec){
+  rec = rec || A.readRecovery(); if(!rec) return;
+  const meta = A.metas.find(m => m.id === rec.pid); if(!meta){ A.clearRecovery(); return; }
+  let stored = null; try{ stored = (await A.readProject(rec.pid)).state; }catch(e){}
+  let rs; try{ rs = A.normalizeState(JSON.parse(JSON.stringify(rec.state))); }catch(e){ A.clearRecovery(); return; }
+  if(stored && JSON.stringify(stored) === JSON.stringify(rs)){ A.clearRecovery(); return; }
+  const fmt = t => new Date(t).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+  await new Promise(res => {
+    const back = document.createElement('div'); back.className = 'dlg-back'; back.id = 'recovery-dialog';
+    back.innerHTML = '<div class="dlg" role="alertdialog" aria-modal="true" aria-label="Recover unsaved changes"><header><h3>Recover unsaved changes?</h3></header><div class="dbody"></div><footer></footer></div>';
+    const bd = back.querySelector('.dbody');
+    bd.innerHTML = '<p>Pinaxel found changes to <b></b> that were not saved before the page closed (kept ' + A.esc(fmt(rec.ts)) + ').</p><p>The last saved version is from ' + A.esc(fmt(meta.modified)) + '. Recovering opens the unsaved version and keeps the saved one in Version history. Discarding keeps the saved version and puts the unsaved one in Version history, so nothing is lost either way.</p>';
+    bd.querySelector('b').textContent = '“' + meta.name + '”';
+    const ft = back.querySelector('footer');
+    const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.onclick = async () => { b.disabled = true; ft.querySelectorAll('button').forEach(x => x.disabled = true); await fn(); back.remove(); res(); }; ft.appendChild(b); return b; };
+    mk('Discard recovery', 'outline', async () => { try{ await A.addRevision(rec.pid, rs, 'Discarded unsaved changes', 'recovery'); }catch(e){} A.clearRecovery(); A.toast('Recovery discarded. The last saved version is open.'); });
+    const rb = mk('Recover changes', 'primary', async () => {
+      if(A.pid !== rec.pid){ const ok = await A.openProject(rec.pid, {skipFlush:true}); if(!ok) return; }
+      try{ if(stored) await A.addRevision(rec.pid, stored, 'Before recovering unsaved changes', 'recovery'); }catch(e){}
+      A.state = rs; A.sel = []; A.commit(); A.fit(); A.saveNow(); A.toast('Recovered unsaved changes');
+    });
+    $('#dialog-root').appendChild(back); setTimeout(() => rb.focus(), 30);
+  });
+};
+
+/* ---- undo history: also bounded by memory ---- */
+A.hist.budget = 60e6;
+const origCommit = A.commit;
+A.commit = function(){
+  origCommit.apply(this, arguments);
+  let tot = 0; for(const s of A.hist.stack) tot += s.length;
+  while(tot > A.hist.budget && A.hist.stack.length > 2){ tot -= A.hist.stack.shift().length; A.hist.idx = Math.max(0, A.hist.idx - 1); }
+};
+const origDelete = A.deleteSel;
+A.deleteSel = function(){
+  const before = A.hist.stack[A.hist.idx], n0 = A.countOf(A.state);
+  origDelete.apply(this, arguments);
+  const gone = n0 - A.countOf(A.state);
+  if(gone >= 5 && A.pid && before) A.addRevision(A.pid, before, 'Before deleting ' + gone + ' layers', 'auto').catch(() => {});
+};
+
+/* ---- Project Manager UI ---- */
+const pm = A.pm = {sort:'modified'};
+try{ const s = localStorage.getItem(SORTK); if(['modified', 'created', 'name'].includes(s)) pm.sort = s; }catch(e){}
+const fmtDate = t => { try{ return new Date(t).toLocaleString([], {year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}); }catch(e){ return ''; } };
+const fmtBytes = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+pm.build = function(){
+  if(pm.el) return;
+  const el = pm.el = document.createElement('div'); el.id = 'pm-layer'; el.className = 'pm-layer'; el.hidden = true;
+  el.innerHTML = `<div class="pm" role="dialog" aria-modal="true" aria-label="Projects">
+    <header class="pm-head"><div><h2>Projects</h2><p class="pm-note">Saved in this browser only. No account, no cloud sync.</p></div>
+      <button class="btn icon" id="pm-close" aria-label="Close projects">${A.icon('close')}</button></header>
+    <div class="pm-tools"><button class="btn primary" id="pm-new">${A.icon('plus')}<span>New project</span></button>
+      <button class="btn outline" id="pm-import">${A.icon('upload')}<span>Import JSON</span></button>
+      <label class="pm-sort">Sort <select id="pm-sort" aria-label="Sort projects"><option value="modified">Recently modified</option><option value="created">Newest created</option><option value="name">Alphabetical</option></select></label></div>
+    <div class="pm-list" id="pm-list" role="list"></div>
+    <footer class="pm-foot" id="pm-foot"></footer></div>`;
+  document.body.appendChild(el);
+  el.querySelector('#pm-close').onclick = pm.close;
+  el.addEventListener('pointerdown', e => { if(e.target === el) pm.close(); });
+  el.addEventListener('keydown', e => { if(e.key === 'Escape' && !document.querySelector('#dialog-root .dlg-back')){ e.stopPropagation(); pm.close(); } });
+  el.querySelector('#pm-sort').value = pm.sort;
+  el.querySelector('#pm-sort').onchange = e => { pm.sort = e.target.value; try{ localStorage.setItem(SORTK, pm.sort); }catch(x){} pm.render(); };
+  el.querySelector('#pm-new').onclick = () => pm.newProject();
+  el.querySelector('#pm-import').onclick = () => $('#json-input').click();
+};
+pm.open = async function(){
+  pm.build(); await A.flush(); await A.refreshRefs(); pm.el.hidden = false; document.body.classList.add('pm-open'); pm.render(); setTimeout(() => { const f = pm.el.querySelector('.pm-card.active .open, #pm-new'); if(f) f.focus(); }, 30);
+};
+pm.close = () => { if(pm.el){ pm.el.hidden = true; document.body.classList.remove('pm-open'); } };
+pm.isOpen = () => !!pm.el && !pm.el.hidden;
+pm.renderList = function(metas){
+  const list = pm.el.querySelector('#pm-list'); list.innerHTML = '';
+  if(!metas.length){ list.innerHTML = '<div class="pm-empty"><b>No saved projects yet</b><span>Create a project to start. It is saved automatically in this browser.</span></div>'; return; }
+  metas = metas.map(m => m.id === A.pid ? Object.assign({}, m, {name:A.state.name, w:A.state.artboard.w, h:A.state.artboard.h, n:A.countOf(A.state)}) : m);
+  const s = pm.sort; const arr = [...metas].sort((a, b) => s === 'name' ? a.name.localeCompare(b.name, undefined, {sensitivity:'base'}) : s === 'created' ? b.created - a.created : b.modified - a.modified);
+  arr.forEach(m => {
+    const act = m.id === A.pid, bad = A.damaged.has(m.id);
+    const c = document.createElement('article'); c.className = 'pm-card' + (act ? ' active' : '') + (bad ? ' bad' : ''); c.dataset.id = m.id; c.setAttribute('role', 'listitem');
+    c.innerHTML = `<div class="pm-main"><div class="pm-title"><span class="pm-name"></span>${act ? '<span class="pm-badge">Open now</span>' : ''}${bad ? '<span class="pm-badge warn">Damaged</span>' : ''}</div>
+      <div class="pm-meta"><span>Modified ${A.esc(fmtDate(m.modified))}</span><span>Created ${A.esc(fmtDate(m.created))}</span><span>${m.w} × ${m.h}</span><span>${m.n} layer${m.n === 1 ? '' : 's'}</span></div></div>
+      <div class="pm-actions"><button class="btn ${act ? 'outline' : 'primary'} open">${act ? 'Continue' : 'Open'}</button><button class="btn outline ren">Rename</button><button class="btn outline dup">Duplicate</button><button class="btn outline danger del">Delete</button></div>`;
+    c.querySelector('.pm-name').textContent = m.name; c.querySelector('.pm-name').title = m.name;
+    c.querySelector('.open').onclick = async () => { if(await A.openProject(m.id)) pm.close(); else pm.render(); };
+    c.querySelector('.ren').onclick = () => A.ui.promptText('Rename project', m.name, async v => { if(await A.renameProject(m.id, v)) pm.render(); }, 'Project name');
+    c.querySelector('.dup').onclick = async () => { const id = await A.duplicateProject(m.id); if(id){ A.toast('Duplicated as "' + (A.metas.find(x => x.id === id) || {}).name + '"'); pm.render(); } };
+    c.querySelector('.del').onclick = () => A.ui.dialog({title:'Delete project?', body:'<p>Delete <b></b> permanently, with its version history? Images in the shared asset library stay. This cannot be undone.</p>', actions:[{label:'Cancel'}, {label:'Delete project', primary:true, danger:true, run:async () => { await A.deleteProject(m.id); pm.render(); }}], onOpen:d => { d.querySelector('b').textContent = '“' + m.name + '”'; }});
+    list.appendChild(c);
+  });
+};
+pm.render = async function(){
+  if(!pm.el) return; let metas = A.metas; try{ metas = await A.store.listMeta(); A.metas = metas; }catch(e){ metas = A.metas; }
+  pm.renderList(metas);
+  const foot = pm.el.querySelector('#pm-foot'); let t = metas.length + ' project' + (metas.length === 1 ? '' : 's') + ' in this browser';
+  try{ const e = await navigator.storage.estimate(); if(e.quota) t += ' · ' + fmtBytes(e.usage) + ' used of about ' + fmtBytes(e.quota) + ' (browser estimate)'; }catch(e){}
+  foot.textContent = t;
+};
+pm.newProject = function(){
+  A.ui.promptText('New project', A.uniqueProjectName('Untitled project'), async v => { const id = await A.createProject(v); if(id){ pm.close(); A.toast('Created "' + A.state.name + '"'); } }, 'Project name');
+};
+
+/* ---- Version history UI ---- */
+const KIND = {manual:'Checkpoint', auto:'Automatic', recovery:'Recovery', restore:'Before restore'};
+A.historyDialog = async function(){
+  if(!A.pid) return; await A.flush();
+  const body = document.createElement('div'); body.className = 'hist';
+  const dlg = A.ui.dialog({title:'Version history', wide:true, body, actions:[{label:'Close'}, {label:'Save checkpoint', primary:true, run:() => { A.checkpointPrompt(() => draw()); return false; }}]});
+  const draw = async () => {
+    let list = []; try{ list = (await A.store.listRevs(A.pid)).sort((a, b) => b.ts - a.ts); }catch(e){ body.innerHTML = '<p>Version history could not be read from browser storage.</p>'; return; }
+    body.innerHTML = '<p class="hist-note">Checkpoints of “<span class="hn"></span>”, kept in this browser only. Restoring never deletes your current version: it is saved as a checkpoint first.</p><div class="hist-cur"><b>Current version</b><span>' + (A.saveStatus === 'saved' ? 'saved ' + A.esc(fmtDate(A.modified)) : A.esc(SAVE_TEXT[A.saveStatus])) + ' · ' + A.countNodes(A.state) + ' layers</span></div><div class="hist-list"></div>';
+    body.querySelector('.hn').textContent = A.state.name;
+    const hl = body.querySelector('.hist-list');
+    if(!list.length) hl.innerHTML = '<div class="pm-empty"><b>No checkpoints yet</b><span>Press Save checkpoint to keep a version you can return to. Automatic ones appear as you work.</span></div>';
+    list.forEach(r => {
+      const row = document.createElement('div'); row.className = 'hist-row'; row.dataset.rid = r.rid;
+      row.innerHTML = '<div class="hist-info"><span class="hist-label"></span><span class="hist-sub">' + A.esc(fmtDate(r.ts)) + ' · ' + r.n + ' layers · ' + (KIND[r.kind] || 'Checkpoint') + '</span></div><div class="hist-act"><button class="btn outline rs">Restore</button><button class="btn outline danger rm" aria-label="Delete this checkpoint">Delete</button></div>';
+      row.querySelector('.hist-label').textContent = r.label;
+      row.querySelector('.rs').onclick = () => A.restoreRevision(r.rid).then(ok => { if(ok){ dlg.close(); } });
+      row.querySelector('.rm').onclick = async () => { try{ await A.store.delRev(r.rid); await A.refreshRefs(); draw(); }catch(e){ A.toast('Could not delete the checkpoint', true); } };
+      hl.appendChild(row);
+    });
+  };
+  draw();
+};
+A.checkpointPrompt = function(done){
+  const def = 'Checkpoint ' + new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+  A.ui.promptText('Save checkpoint', def, async v => { const r = await A.saveCheckpoint(v); if(done) done(r); }, 'Checkpoint name');
+};
+A.saveCheckpoint = async function(label){
+  if(!A.pid) return null; const ok = await A.flush(); if(!ok){ A.toast('Save failed, so no checkpoint was created. Nothing was changed.', true); return null; }
+  try{ const r = await A.addRevision(A.pid, A.lastSaved, A.cleanName(label, 'Checkpoint'), 'manual'); A.lastRevAt = Date.now(); A.toast(r && r.same ? 'This exact version is already a checkpoint ("' + r.label + '")' : 'Checkpoint saved'); return r; }
+  catch(e){ A.toast('Could not save the checkpoint (browser storage ' + (e && e.name === 'QuotaExceededError' ? 'is full' : 'failed') + ').', true); return null; }
+};
+A.restoreRevision = async function(rid){
+  let rev; try{ rev = await A.store.getRev(rid); }catch(e){} if(!rev || rev.pid !== A.pid){ A.toast('That checkpoint could not be read', true); return false; }
+  const go = await ask('Restore this version?', 'Restore “' + rev.label + '” from ' + fmtDate(rev.ts) + '? Your current version is saved as a checkpoint first, and you can also press Undo.', 'Restore', false); if(!go) return false;
+  if(!(await A.flush())){ A.toast('Save failed, so nothing was restored.', true); return false; }
+  let st; try{ st = A.normalizeState(JSON.parse(JSON.stringify(rev.state))); }catch(e){ A.toast('That checkpoint is damaged and was not restored', true); return false; }
+  try{ await A.addRevision(A.pid, A.lastSaved, 'Before restoring “' + rev.label + '”', 'restore'); }catch(e){ A.toast('Could not protect the current version, so nothing was restored.', true); return false; }
+  const keepName = A.state.name; st.name = st.name || keepName; A.state = st; A.sel = []; A.commit(); A.fit(); A.toast('Restored “' + rev.label + '”'); return true;
+};
+
+/* ---- wiring: topbar button, menus, keyboard ---- */
+(function(){
+  const b = document.createElement('button'); b.className = 'btn icon'; b.id = 'btn-projects'; b.setAttribute('data-tip', 'Projects'); b.setAttribute('aria-label', 'Projects'); b.innerHTML = A.icon('layout');
+  const pn = $('#project-name'); pn.parentNode.insertBefore(b, pn); b.onclick = () => pm.open();
+})();
+A.startImport = async function(file){
+  try{ const data = JSON.parse(await file.text()); const id = await A.importProjectData(data); if(id){ pm.close(); A.toast('Imported as "' + A.state.name + '"'); } }
+  catch(e){ A.toast('That file is not a valid Pinaxel project JSON. Nothing was changed.', true); }
+};
+
 
 /* ---------- boot ---------- */
 (async function boot(){
-  const saved = A.loadSaved();
+  A.loadSettings();
   document.body.dataset.theme = A.settings.theme;
   const small = innerWidth <= 980;
   document.body.classList.toggle('lp-open', small ? false : A.settings.lp !== false);
   document.body.classList.toggle('rp-open', small ? false : A.settings.rp !== false);
   A.assets = await A.idb.all(); A.assets.forEach(a => A.assetFile(a));
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
-  if(saved && !(saved.root.length === 0 && false)){ A.state = saved; A.histReset(); }
-  else { A.state = await buildExample(); A.histReset(); A.saveNow(); }
-  A.gcAssets(); ui.renderTools(); ui.renderInsert(); ui.renderAssets(); A.setSaveStatus('saved');
-  A.refresh(true); A.fit(); A.applyView();
+  ui.renderTools(); ui.renderInsert();
+  await A.bootProjects(buildExample);
+  await A.refreshRefs(); A.gcAssets(); ui.renderAssets();
+  A.refresh(true); A.applyView();
   const readyFit = () => A.fit(); setTimeout(readyFit, 60);
   if(!A.idb.ok) ui.toast('IndexedDB is unavailable. Uploaded assets will not persist after refresh.', true);
   window.__atelierReady = true;
