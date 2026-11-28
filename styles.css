@@ -507,3 +507,15 @@ html{overflow:hidden}
 #tab-banner .btn.outline{color:inherit;background:rgba(255,255,255,.6);border-color:rgba(0,0,0,.35)}
 #tab-banner .btn.outline:hover{background:#fff}
 #tab-banner .btn.danger{color:#8a1c14;border-color:#8a1c14}
+
+/* Phase 5 final stability: at <=430px the one-row toolbar had 12+ controls in less than 390px, so undo/zoom were overlapped by neighbours.
+   Use two rows (tools row + undo/redo/zoom row) so every control keeps its full size and stays reachable. Desktop and tablet are unchanged. */
+@media (max-width:430px){
+  :root{--tb:88px}
+  #topbar{flex-wrap:wrap;align-content:center;row-gap:0;overflow:visible}
+  #topbar .tb-left{order:1;flex:1 1 0;min-width:0}
+  #topbar .tb-right{order:2;flex:none}
+  #topbar .tb-center{order:3;flex:1 0 100%;justify-content:center;gap:6px;min-width:0}
+  #save-status,#save-status.error,#save-status.conflict{display:inline-flex}
+  #save-status{min-width:0}
+}
