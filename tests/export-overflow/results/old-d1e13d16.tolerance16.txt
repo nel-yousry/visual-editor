@@ -1,0 +1,26 @@
+script: /tmp/script.js.orig  sha256: d1e13d167177bacb055ed5de1bfffb0b7cfc695f8122599773612700ea9065ff
+FAIL wide 1280x800 viewport 360 left=-467 failed=['top_left_visible', 'hscroll_ok']
+FAIL wide 1280x800 viewport 412 left=-441 failed=['top_left_visible', 'hscroll_ok']
+FAIL wide 1280x800 viewport 1024 left=-135 failed=['top_left_visible', 'hscroll_ok']
+FAIL very-wide 3000x900 viewport 360 left=-1327 failed=['top_left_visible', 'hscroll_ok']
+FAIL very-wide 3000x900 viewport 412 left=-1301 failed=['top_left_visible', 'hscroll_ok']
+FAIL very-wide 3000x900 viewport 1024 left=-995 failed=['top_left_visible', 'hscroll_ok']
+FAIL tall 360x3000 viewport 360 left=-7 failed=['top_left_visible', 'hscroll_ok']
+PASS tall 360x3000 viewport 412 
+PASS tall 360x3000 viewport 1024 
+FAIL landscape 1920x600 viewport 360 left=-787 failed=['top_left_visible', 'hscroll_ok']
+FAIL landscape 1920x600 viewport 412 left=-761 failed=['top_left_visible', 'hscroll_ok']
+FAIL landscape 1920x600 viewport 1024 left=-455 failed=['top_left_visible', 'hscroll_ok']
+FAIL portrait 400x1600 viewport 360 left=-27 failed=['top_left_visible', 'hscroll_ok']
+FAIL portrait 400x1600 viewport 412 left=-1 failed=['top_left_visible', 'hscroll_ok']
+PASS portrait 400x1600 viewport 1024 
+PASS fits-screen 360x640 viewport 360 
+PASS fits-screen 360x640 viewport 412 
+PASS fits-screen 360x640 viewport 1024 
+PASS narrower-than-screen 300x500 viewport 360 
+PASS narrower-than-screen 300x500 viewport 412 
+PASS narrower-than-screen 300x500 viewport 1024 
+FAIL edge-content 1500x900 viewport 360 left=-577 failed=['top_left_visible', 'hscroll_ok']
+FAIL edge-content 1500x900 viewport 412 left=-551 failed=['top_left_visible', 'hscroll_ok']
+FAIL edge-content 1500x900 viewport 1024 left=-245 failed=['top_left_visible', 'hscroll_ok']
+9/24 passed

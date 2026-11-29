@@ -1,0 +1,26 @@
+script: script.js  sha256: 5c392f8ecf3c8ec0c88d258db19b9186cd2529ea76d3b2257f6b48dfc9d615cc
+PASS wide 1280x800 viewport 360 
+PASS wide 1280x800 viewport 412 
+PASS wide 1280x800 viewport 1024 
+PASS very-wide 3000x900 viewport 360 
+PASS very-wide 3000x900 viewport 412 
+PASS very-wide 3000x900 viewport 1024 
+PASS tall 360x3000 viewport 360 
+PASS tall 360x3000 viewport 412 
+PASS tall 360x3000 viewport 1024 
+PASS landscape 1920x600 viewport 360 
+PASS landscape 1920x600 viewport 412 
+PASS landscape 1920x600 viewport 1024 
+PASS portrait 400x1600 viewport 360 
+PASS portrait 400x1600 viewport 412 
+PASS portrait 400x1600 viewport 1024 
+PASS fits-screen 360x640 viewport 360 
+PASS fits-screen 360x640 viewport 412 
+PASS fits-screen 360x640 viewport 1024 
+PASS narrower-than-screen 300x500 viewport 360 
+PASS narrower-than-screen 300x500 viewport 412 
+PASS narrower-than-screen 300x500 viewport 1024 
+PASS edge-content 1500x900 viewport 360 
+PASS edge-content 1500x900 viewport 412 
+PASS edge-content 1500x900 viewport 1024 
+24/24 passed
