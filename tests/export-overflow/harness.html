@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="/index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// 8 designs x 3 viewport widths = 24 cases. Each case builds a design with text at the top-left corner and an
+// image at the bottom-right corner, renders the real Complete HTML export (A.standaloneHTML) in an iframe, and checks
+// that every edge is reachable by scrolling. Viewport height is fixed at 700.
+const DESIGNS=[['wide',1280,800],['very-wide',3000,900],['tall',360,3000],['landscape',1920,600],['portrait',400,1600],['fits-screen',360,640],['narrower-than-screen',300,500],['edge-content',1500,900]];
+const WIDTHS=[360,412,1024], VH=700, R=[];
+function build(A,w,h){A.state={name:'t',artboard:{w,h,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const t=A.newNode('text');t.x=0;t.y=0;t.w=120;t.h=40;t.text='LEFTEDGE';A.state.root.push(t);
+ const i=A.newNode('image');i.x=w-100;i.y=h-100;i.w=100;i.h=100;i.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';A.state.root.push(i);}
+setTimeout(async()=>{try{const A=document.getElementById('f').contentWindow.A;
+ for(const [n,w,h] of DESIGNS)for(const vw of WIDTHS){build(A,w,h);const html=A.standaloneHTML();
+  const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:'+VH+'px;border:0';document.body.appendChild(fr);
+  await new Promise(r=>{fr.onload=r;fr.srcdoc=html});
+  const win=fr.contentWindow,d=fr.contentDocument,de=d.documentElement,cw=de.clientWidth,ch=de.clientHeight;
+  const q=s=>d.querySelector(s).getBoundingClientRect(), ab=()=>d.getElementById('artboard').getBoundingClientRect();
+  win.scrollTo(0,0);const a0=ab(),tx=q('[data-type=text]');
+  const top_left_visible=a0.left>=0&&a0.top>=0&&tx.left>=0&&tx.top>=0&&tx.left<cw&&tx.top<ch;
+  const size_exact=Math.round(a0.width)===w&&Math.round(a0.height)===h;
+  win.scrollTo(1e6,1e6);const im=q('[data-type=image]'),sx=win.scrollX,sy=win.scrollY;
+  const bottom_right_reachable=im.right<=cw+0.5&&im.bottom<=ch+0.5&&im.left>=0&&im.top>=0;
+  const hscroll_ok=w>cw?(sx>=w-cw-1&&de.scrollWidth>=w):(sx===0);
+  const vscroll_ok=h>ch?(sy>=h-ch-1&&de.scrollHeight>=h):(sy<=16); // content shorter than viewport: only the classic scrollbar-height overshoot (body min-height:100vh + horizontal scrollbar) is tolerated
+  win.scrollTo(0,0);const centered_when_fits=w<=cw?Math.abs(ab().left-(cw-w)/2)<1:true;
+  const checks={top_left_visible,size_exact,bottom_right_reachable,hscroll_ok,vscroll_ok,centered_when_fits};
+  R.push({design:n,w,h,vw,pass:Object.values(checks).every(Boolean),left:Math.round(a0.left),checks});
+  fr.remove();}
+ }catch(e){R.push({design:'ERROR',pass:false,err:String(e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
