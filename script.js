@@ -2448,7 +2448,7 @@ A.exportParts = function(){
 /* ---- @media generation ---- */
 const MAP = {x:'left', y:'top', w:'width', h:'height', fs:'font-size', pad:'padding', opacity:'opacity'};
 function mediaCSS(st){
-  const b = bps(); const out = [];
+  const b = bps(); const out = []; const perBp = {};
   ['tablet', 'mobile'].forEach(bp => {
     const rules = [];
     const walk = (nodes, path) => nodes.forEach(n => {
@@ -2466,6 +2466,18 @@ function mediaCSS(st){
       if(n.kids) walk(n.kids, path.concat(n));
     });
     walk(st.root, []);
+    perBp[bp] = rules;
+  });
+  /* Responsive canvas: when a project uses breakpoint overrides, the exported artboard takes the editor's
+     preset size at each breakpoint (tablet 768x1024, mobile 390x844), matching what the canvas showed while
+     editing at that size. Desktop keeps the base artboard size. Projects without overrides export as before. */
+  const responsive = perBp.tablet.length > 0 || perBp.mobile.length > 0;
+  if(responsive) ['tablet', 'mobile'].forEach(bp => {
+    const ab = PRESETS[bp];
+    perBp[bp].unshift(`  .artboard {\n    width: ${ab.w}px;\n    height: ${ab.h}px;\n  }`);
+  });
+  ['tablet', 'mobile'].forEach(bp => {
+    const rules = perBp[bp];
     /* base-level hide (all sizes) is plain display:none rule */
     if(rules.length) out.push(`/* Pinaxel ${bp}: max-width ${b[bp]}px */\n@media (max-width: ${b[bp]}px) {\n${rules.join('\n')}\n}`);
   });

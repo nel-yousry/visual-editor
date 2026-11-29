@@ -1,0 +1,60 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="/index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Responsive-artboard export tests. Exports with the real A.standaloneHTML and renders the export in
+// srcdoc iframes at many viewport widths (each iframe is its own viewport, so @media rules apply).
+// R1: project with tablet AND mobile overrides. T1: tablet-only overrides (both canvas rules must still
+// be emitted; elements without a mobile override keep base size on mobile). P0: no overrides (export must
+// be byte-identical in behavior to before: no @media at all, canvas stays base size, left-edge + scroll).
+const VW_R1=[1440,1280,1025,1024,800,768,641,640,412,390,360], VW_T1=[1280,800,500,360], VW_P0=[360,768], VH=700, R=[];
+const PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const ctxOf=v=>v>1024?'base':v>640?'tablet':'mobile';
+const CANVAS={base:[1280,800],tablet:[768,1024],mobile:[390,844]};
+const IMG={base:[0,0,768,686],tablet:[0,0,768,1024],mobile:[0,0,390,844]};
+const RECT={base:[1200,700],tablet:[688,924],mobile:[310,744]};
+const FS={base:'20px',tablet:'16px',mobile:'12px'};
+function buildR1(A){A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const t=A.newNode('text');t.x=10;t.y=10;t.w=300;t.h=40;t.fs=20;t.color='#111111';t.text='HELLO';t.rs={tablet:{x:5,y:5,w:200,fs:16},mobile:{x:2,y:2,w:100,fs:12}};A.state.root.push(t);
+ const i=A.newNode('image');i.x=0;i.y=0;i.w=768;i.h=686;i.src=PNG;i.rs={tablet:{x:0,y:0,w:768,h:1024},mobile:{x:0,y:0,w:390,h:844}};A.state.root.push(i);
+ const r=A.newNode('rect');r.x=1200;r.y=700;r.w=80;r.h=100;r.fill='#7b8bff';r.rs={tablet:{x:688,y:924},mobile:{x:310,y:744}};A.state.root.push(r);}
+function buildT1(A){A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const i=A.newNode('image');i.x=1180;i.y=700;i.w=100;i.h=100;i.src=PNG;i.rs={tablet:{x:668,y:924}};A.state.root.push(i);}
+function buildP0(A){A.state={name:'t',artboard:{w:1500,h:900,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const t=A.newNode('text');t.x=0;t.y=0;t.w=120;t.h=40;t.text='LEFTEDGE';A.state.root.push(t);
+ const i=A.newNode('image');i.x=1400;i.y=800;i.w=100;i.h=100;i.src=PNG;A.state.root.push(i);}
+function check(win,d,vw,exp){
+ const de=d.documentElement,cw=de.clientWidth,ch=de.clientHeight;
+ const q=s=>d.querySelector(s).getBoundingClientRect(), ab=()=>d.getElementById('artboard').getBoundingClientRect();
+ const [cw_,ch_]=exp.canvas,[ix,iy,iw,ih]=exp.img;
+ win.scrollTo(0,0);const a0=ab(),im0=d.querySelector('[data-type=image]'),tx=d.querySelector('[data-type=text]');
+ const cs=win.getComputedStyle(im0);
+ const canvas_exact=Math.round(a0.width)===cw_&&Math.round(a0.height)===ch_;
+ const img_geom=Math.abs(im0.getBoundingClientRect().left-a0.left-ix)<1&&Math.abs(im0.getBoundingClientRect().top-a0.top-iy)<1&&Math.abs(im0.getBoundingClientRect().width-iw)<1&&Math.abs(im0.getBoundingClientRect().height-ih)<1;
+ const img_fit=cs.objectFit==='cover';
+ let text_style=true,rect_color=true;
+ if(tx){const ts=win.getComputedStyle(tx);text_style=ts.fontSize===exp.fs&&ts.color==='rgb(17, 17, 17)'&&tx.textContent===exp.text;}
+ const rc=d.querySelector('[data-type=rect]');
+ if(rc){rect_color=win.getComputedStyle(rc).backgroundColor==='rgb(123, 139, 255)';}
+ const flush_or_centered=cw_>cw?Math.abs(a0.left)<1:Math.abs(a0.left-(cw-cw_)/2)<1;
+ win.scrollTo(1e6,1e6);const sx=win.scrollX,sy=win.scrollY;
+ const corner=rc?rc.getBoundingClientRect():im0.getBoundingClientRect();
+ const corner_reachable=exp.clipped?(im0.getBoundingClientRect().left>=a0.right-0.5||im0.getBoundingClientRect().top>=a0.bottom-0.5):(corner.right<=cw+0.5&&corner.bottom<=ch+0.5&&corner.left>=-0.5&&corner.top>=-0.5);
+ const hscroll_ok=cw_>cw?(sx>=cw_-cw-1&&de.scrollWidth>=cw_):(sx===0);
+ const vscroll_ok=ch_>ch?(sy>=ch_-ch-1&&de.scrollHeight>=ch_):(sy<=16);
+ win.scrollTo(0,0);
+ const checks={canvas_exact,img_geom,img_fit,text_style,rect_color,flush_or_centered,corner_reachable,hscroll_ok,vscroll_ok};
+ return {pass:Object.values(checks).every(Boolean),checks};
+}
+setTimeout(async()=>{try{const A=document.getElementById('f').contentWindow.A;
+ async function run(name,build,vws,expFor,extra){
+  for(const vw of vws){build(A);const html=A.standaloneHTML();
+   if(extra&&extra.stringCheck){const ok=extra.stringCheck(html);R.push({design:name,vw:'css-string',pass:ok,checks:{string:ok}});extra.stringCheck=null;}
+   const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:'+VH+'px;border:0';document.body.appendChild(fr);
+   await new Promise(r=>{fr.onload=r;fr.srcdoc=html});
+   const exp=expFor(vw);const res=check(fr.contentWindow,fr.contentDocument,vw,exp);
+   R.push({design:name,vw,pass:res.pass,checks:res.checks});fr.remove();}
+ }
+ await run('R1-full-responsive',buildR1,VW_R1,v=>({canvas:CANVAS[ctxOf(v)],img:IMG[ctxOf(v)],fs:FS[ctxOf(v)],text:'HELLO'}));
+ await run('T1-tablet-only',buildT1,VW_T1,v=>({canvas:CANVAS[ctxOf(v)],img:v>1024?[1180,700,100,100]:(ctxOf(v)==='tablet'?[668,924,100,100]:[668,924,100,100]),clipped:ctxOf(v)==='mobile'}));
+ await run('P0-no-overrides',buildP0,VW_P0,v=>({canvas:[1500,900],img:[1400,800,100,100],fs:'16px',text:'LEFTEDGE'}),{stringCheck:h=>h.indexOf('@media')===-1});
+ }catch(e){R.push({design:'ERROR',pass:false,err:String(e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
