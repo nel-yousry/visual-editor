@@ -463,7 +463,7 @@ A.exportParts = function(opts={}){
   const rules = [];
   A.walk(st.root, (n, arr, i, parent, path) => { if(n.children) return; rules.push(`.${A.classOf(n)} {\n${A.cssText(A.cssProps(n, A.parentBox(path)))}\n}`);
     if(n.type === 'button' && (n.hfill || n.hcolor)){ const hp = {}; if(n.hfill) hp.background = n.hfill; if(n.hcolor) hp.color = n.hcolor; rules.push(`.${A.classOf(n)}:hover {\n${A.cssText(hp)}\n}`); } });
-  css = `*, *::before, *::after { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  min-height: 100vh;\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  background: ${ab.bg};\n}\n\n.artboard {\n  position: relative;\n  flex: none;\n  width: ${ab.w}px;\n  height: ${ab.h}px;\n  background: ${ab.bg};\n  overflow: hidden;\n}\n\n.el {\n  margin: 0;\n}\n\n.el[hidden] {\n  display: none !important;\n}\n\n` + rules.join('\n\n') + '\n';
+  css = `*, *::before, *::after { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  min-height: 100vh;\n  background: ${ab.bg};\n}\n\n.artboard {\n  position: relative;\n  margin: 0 auto;\n  flex: none;\n  width: ${ab.w}px;\n  height: ${ab.h}px;\n  background: ${ab.bg};\n  overflow: hidden;\n}\n\n.el {\n  margin: 0;\n}\n\n.el[hidden] {\n  display: none !important;\n}\n\n` + rules.join('\n\n') + '\n';
   return {html, css};
 };
 A.fullDoc = function(body, css, mode){
