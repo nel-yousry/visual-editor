@@ -1,0 +1,99 @@
+script: /tmp/old-f83f5b5.js  sha256: b820e149e06f465adca245fba1a469f2a71e63ef440a7d8c6f4accdcea05f678
+PASS plain desktop viewport state 
+PASS plain desktop viewport 1440 
+PASS plain desktop viewport 1100 
+PASS plain desktop viewport 412 
+PASS plain desktop viewport 360 
+PASS plain desktop viewport back-to-desktop 
+FAIL plain laptop viewport state failed=['json_size', 'css_size']
+FAIL plain laptop viewport 1440 failed=['size_exact', 'flush_or_centered', 'corner_reachable']
+FAIL plain laptop viewport 1100 failed=['size_exact', 'corner_reachable']
+FAIL plain laptop viewport 412 failed=['size_exact', 'corner_reachable']
+FAIL plain laptop viewport 360 failed=['size_exact', 'corner_reachable']
+PASS plain laptop viewport back-to-desktop 
+FAIL plain custom-2000-900 viewport state failed=['json_size', 'css_size']
+FAIL plain custom-2000-900 viewport 1440 failed=['size_exact', 'flush_or_centered', 'hscroll_ok']
+FAIL plain custom-2000-900 viewport 1100 failed=['size_exact']
+FAIL plain custom-2000-900 viewport 412 failed=['size_exact', 'corner_reachable']
+FAIL plain custom-2000-900 viewport 360 failed=['size_exact', 'corner_reachable']
+PASS plain custom-2000-900 viewport back-to-desktop 
+FAIL plain custom-1500-1000 viewport state failed=['json_size', 'css_size']
+FAIL plain custom-1500-1000 viewport 1440 failed=['size_exact', 'flush_or_centered', 'hscroll_ok']
+FAIL plain custom-1500-1000 viewport 1100 failed=['size_exact']
+FAIL plain custom-1500-1000 viewport 412 failed=['size_exact']
+FAIL plain custom-1500-1000 viewport 360 failed=['size_exact']
+PASS plain custom-1500-1000 viewport back-to-desktop 
+PASS plain custom-900-700 viewport state 
+PASS plain custom-900-700 viewport 1440 
+PASS plain custom-900-700 viewport 1100 
+PASS plain custom-900-700 viewport 412 
+PASS plain custom-900-700 viewport 360 
+PASS plain custom-900-700 viewport back-to-desktop 
+PASS plain custom-500-900 viewport state 
+PASS plain custom-500-900 viewport 1440 
+PASS plain custom-500-900 viewport 1100 
+PASS plain custom-500-900 viewport 412 
+PASS plain custom-500-900 viewport 360 
+PASS plain custom-500-900 viewport back-to-desktop 
+PASS plain tablet viewport state 
+PASS plain tablet viewport 1440 
+PASS plain tablet viewport 1100 
+PASS plain tablet viewport 412 
+PASS plain tablet viewport 360 
+PASS plain tablet viewport back-to-desktop 
+PASS plain mobile viewport state 
+PASS plain mobile viewport 1440 
+PASS plain mobile viewport 1100 
+PASS plain mobile viewport 412 
+PASS plain mobile viewport 360 
+PASS plain mobile viewport back-to-desktop 
+PASS overrides desktop viewport state 
+PASS overrides desktop viewport 1440 
+PASS overrides desktop viewport 1100 
+PASS overrides desktop viewport 412 
+PASS overrides desktop viewport 360 
+PASS overrides desktop viewport back-to-desktop 
+FAIL overrides laptop viewport state failed=['json_size', 'css_size']
+FAIL overrides laptop viewport 1440 failed=['size_exact', 'flush_or_centered', 'corner_reachable']
+FAIL overrides laptop viewport 1100 failed=['size_exact', 'corner_reachable']
+PASS overrides laptop viewport 412 
+PASS overrides laptop viewport 360 
+PASS overrides laptop viewport back-to-desktop 
+FAIL overrides custom-2000-900 viewport state failed=['json_size', 'css_size']
+FAIL overrides custom-2000-900 viewport 1440 failed=['size_exact', 'flush_or_centered', 'hscroll_ok']
+FAIL overrides custom-2000-900 viewport 1100 failed=['size_exact']
+PASS overrides custom-2000-900 viewport 412 
+PASS overrides custom-2000-900 viewport 360 
+PASS overrides custom-2000-900 viewport back-to-desktop 
+FAIL overrides custom-1500-1000 viewport state failed=['json_size', 'css_size']
+FAIL overrides custom-1500-1000 viewport 1440 failed=['size_exact', 'flush_or_centered', 'hscroll_ok']
+FAIL overrides custom-1500-1000 viewport 1100 failed=['size_exact']
+PASS overrides custom-1500-1000 viewport 412 
+PASS overrides custom-1500-1000 viewport 360 
+PASS overrides custom-1500-1000 viewport back-to-desktop 
+PASS overrides custom-900-700 viewport state 
+PASS overrides custom-900-700 viewport 1440 
+PASS overrides custom-900-700 viewport 1100 
+PASS overrides custom-900-700 viewport 412 
+PASS overrides custom-900-700 viewport 360 
+PASS overrides custom-900-700 viewport back-to-desktop 
+PASS overrides custom-500-900 viewport state 
+PASS overrides custom-500-900 viewport 1440 
+PASS overrides custom-500-900 viewport 1100 
+PASS overrides custom-500-900 viewport 412 
+PASS overrides custom-500-900 viewport 360 
+PASS overrides custom-500-900 viewport back-to-desktop 
+PASS overrides tablet viewport state 
+PASS overrides tablet viewport 1440 
+PASS overrides tablet viewport 1100 
+PASS overrides tablet viewport 412 
+PASS overrides tablet viewport 360 
+PASS overrides tablet viewport back-to-desktop 
+PASS overrides mobile viewport state 
+PASS overrides mobile viewport 1440 
+PASS overrides mobile viewport 1100 
+PASS overrides mobile viewport 412 
+PASS overrides mobile viewport 360 
+PASS overrides mobile viewport back-to-desktop 
+FAIL old-saved-laptop-project viewport state failed=['design_size']
+72/97 passed

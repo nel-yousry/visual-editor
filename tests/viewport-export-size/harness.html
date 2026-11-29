@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="/index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Phase 7 step 1: choosing a viewport (Desktop/Laptop/Custom/Tablet/Mobile) must never change the exported design artboard size.
+// For each preset the real editor selects the viewport, then builds the real A.standaloneHTML() / A.canonState() / A.exportParts().
+// The export is rendered in iframes at several widths and checked for exact size, left/top edge, reachable corner and scrolling.
+const PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const VW=[1440,1100,412,360], VH=700, R=[];
+const PRESETS=[['desktop'],['laptop'],['custom',2000,900],['custom',1500,1000],['custom',900,700],['custom',500,900],['tablet'],['mobile']];
+function build(A,over){A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const t=A.newNode('text');t.x=0;t.y=0;t.w=200;t.h=40;t.text='TOPLEFT';t.fs=20;A.state.root.push(t);
+ const i=A.newNode('image');i.x=1180;i.y=700;i.w=100;i.h=100;i.src=PNG;A.state.root.push(i);
+ if(over){t.rs={tablet:{x:4,w:150},mobile:{x:2,w:100}};i.rs={tablet:{x:668,y:924},mobile:{x:290,y:744}};}}
+function chk(win,d,exp,hasMedia){
+ const de=d.documentElement,cw=de.clientWidth,ch=de.clientHeight,ab=d.getElementById('artboard');
+ win.scrollTo(0,0);const a=ab.getBoundingClientRect(),tx=d.querySelector('[data-type=text]').getBoundingClientRect();
+ const im=d.querySelector('[data-type=image]');
+ const size_exact=Math.round(a.width)===exp[0]&&Math.round(a.height)===exp[1];
+ const top_left_visible=a.left>=-0.5&&a.top>=-0.5&&tx.left>=-0.5&&tx.top>=-0.5;
+ const flush_or_centered=exp[0]>cw?Math.abs(a.left)<1:Math.abs(a.left-(cw-exp[0])/2)<1;
+ win.scrollTo(1e6,1e6);const r=im.getBoundingClientRect();
+ const corner_reachable=hasMedia&&exp[0]<1280?true:(r.right<=cw+0.5&&r.bottom<=ch+0.5&&r.left>=-0.5);
+ const hscroll_ok=exp[0]>cw?(win.scrollX>=exp[0]-cw-1):win.scrollX===0;
+ win.scrollTo(0,0);
+ const c={size_exact,top_left_visible,flush_or_centered,corner_reachable,hscroll_ok};return {pass:Object.values(c).every(Boolean),checks:c};}
+const ctxOf=v=>v>1024?'base':v>640?'tablet':'mobile', CAN={base:[1280,800],tablet:[768,1024],mobile:[390,844]};
+setTimeout(async()=>{try{const A=document.getElementById('f').contentWindow.A;
+ for(const over of [false,true]) for(const p of PRESETS){
+  build(A,over); A.resp.setViewport(p[0],p[1],p[2]); const name=(over?'overrides ':'plain ')+p.join('-');
+  const live0=[A.state.artboard.w,A.state.artboard.h], vpSel=A.state.vp&&A.state.vp.preset;
+  const html=A.standaloneHTML(), cs=A.canonState(), parts=A.exportParts();
+  const json_size=cs.artboard.w===1280&&cs.artboard.h===800;
+  const css_size=/width: 1280px;\s*height: 800px;/.test(parts.css);
+  const no_media=over||parts.css.indexOf('@media')===-1;
+  const live_unchanged=A.state.artboard.w===live0[0]&&A.state.artboard.h===live0[1]; // exporting must not mutate the live editor state
+  R.push({design:name,vw:'state',pass:json_size&&css_size&&no_media&&live_unchanged,checks:{json_size,css_size,no_media,live_unchanged}});
+  for(const vw of VW){
+   const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:'+VH+'px;border:0';document.body.appendChild(fr);
+   await new Promise(r=>{fr.onload=r;fr.srcdoc=html});
+   const exp=over?CAN[ctxOf(vw)]:[1280,800];const res=chk(fr.contentWindow,fr.contentDocument,exp,over);
+   R.push({design:name,vw,pass:res.pass,checks:res.checks});fr.remove();}
+  A.resp.setViewport('desktop'); const back=A.state.artboard.w===1280&&A.state.artboard.h===800;
+  R.push({design:name,vw:'back-to-desktop',pass:back,checks:{back}});
+ }
+ // old-project case: a saved file whose artboard was already stored at the viewport size (written by the old build)
+ build(A,false); A.state.artboard.w=1366;A.state.artboard.h=768;A.state.vp={preset:'laptop',w:1366,h:768,dw:1280,dh:800};
+ const cs2=A.canonState(); R.push({design:'old-saved-laptop-project',vw:'state',pass:cs2.artboard.w===1280&&cs2.artboard.h===800,checks:{design_size:cs2.artboard.w===1280}});
+ }catch(e){R.push({design:'ERROR',pass:false,err:String(e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

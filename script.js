@@ -2437,8 +2437,11 @@ const origLoad = A.loadSnap;
 A.loadSnap = function(){ proj = null; R.ctx = 'base'; origLoad.apply(this, arguments); if(R.want && R.want !== 'base'){ project(R.want); A.refresh(true); } updateBar(); };
 R.reset = function(){ proj = null; R.ctx = 'base'; R.want = 'base'; R.preset = (A.state && A.state.vp && A.state.vp.preset) || 'desktop'; R.want = 'base'; };
 /* canonical (base + overrides) copy of the state, for export, JSON and code generation */
-A.canonState = () => proj ? JSON.parse(A.snapshot()) : A.state;
-function withCanon(fn){ if(!proj) return fn(); const live = A.state; A.state = JSON.parse(A.snapshot()); try{ return fn(); } finally { A.state = live; } }
+/* Laptop / Custom (above the tablet breakpoint) only change the preview area: output always uses the design artboard size (vp.dw x vp.dh). */
+function designSized(){ const v = A.state && A.state.vp, ab = A.state && A.state.artboard; return !proj && v && v.dw && v.dh && ab && (ab.w !== v.dw || ab.h !== v.dh); }
+function canonCopy(){ if(proj) return JSON.parse(A.snapshot()); const c = JSON.parse(JSON.stringify(A.state)); if(designSized()){ c.artboard.w = A.state.vp.dw; c.artboard.h = A.state.vp.dh; } return c; }
+A.canonState = () => (proj || designSized()) ? canonCopy() : A.state;
+function withCanon(fn){ if(!proj && !designSized()) return fn(); const live = A.state; A.state = canonCopy(); try{ return fn(); } finally { A.state = live; } }
 const origExport = A.exportParts;
 A.exportParts = function(){
   const o = arguments;
