@@ -1,0 +1,26 @@
+script: /tmp/visual-editor/script.js  sha256: b820e149e06f465adca245fba1a469f2a71e63ef440a7d8c6f4accdcea05f678
+PASS wide 1280x800 viewport 360 
+PASS wide 1280x800 viewport 412 
+PASS wide 1280x800 viewport 1024 
+PASS very-wide 3000x900 viewport 360 
+PASS very-wide 3000x900 viewport 412 
+PASS very-wide 3000x900 viewport 1024 
+PASS tall 360x3000 viewport 360 
+PASS tall 360x3000 viewport 412 
+PASS tall 360x3000 viewport 1024 
+PASS landscape 1920x600 viewport 360 
+PASS landscape 1920x600 viewport 412 
+PASS landscape 1920x600 viewport 1024 
+PASS portrait 400x1600 viewport 360 
+PASS portrait 400x1600 viewport 412 
+PASS portrait 400x1600 viewport 1024 
+PASS fits-screen 360x640 viewport 360 
+PASS fits-screen 360x640 viewport 412 
+PASS fits-screen 360x640 viewport 1024 
+PASS narrower-than-screen 300x500 viewport 360 
+PASS narrower-than-screen 300x500 viewport 412 
+PASS narrower-than-screen 300x500 viewport 1024 
+PASS edge-content 1500x900 viewport 360 
+PASS edge-content 1500x900 viewport 412 
+PASS edge-content 1500x900 viewport 1024 
+24/24 passed
