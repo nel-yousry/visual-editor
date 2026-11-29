@@ -190,10 +190,31 @@ A.uniqueName = function(base){
 
 /* ---------- assets ---------- */
 A.assetById = id => A.assets.find(a => a.id === id);
+/* Canvas-only sanitising of custom HTML elements. The editor page holds the user's projects, so untrusted markup (imported JSON, pasted code) must never run here. Export keeps the author's HTML unchanged. */
+A.canvasSafeHtml = function(html){
+  let doc; try{ doc = new DOMParser().parseFromString('<!doctype html><body>' + html, 'text/html'); }catch(e){ return ''; }
+  const bad = new Set(['SCRIPT','IFRAME','FRAME','FRAMESET','OBJECT','EMBED','APPLET','LINK','META','BASE','TEMPLATE','NOSCRIPT']);
+  const urlAttrs = new Set(['href','src','action','formaction','xlink:href','data','poster','background','srcset','ping']);
+  const walk = el => {
+    Array.from(el.children).forEach(c => {
+      if(bad.has(c.tagName.toUpperCase())){ c.remove(); return; }
+      Array.from(c.attributes).forEach(at => {
+        const nm = at.name.toLowerCase(), v = at.value.replace(/[\u0000-\u0020\u00a0]+/g, '').toLowerCase();
+        if(nm.startsWith('on') || nm === 'srcdoc'){ c.removeAttribute(at.name); return; }
+        if(urlAttrs.has(nm) && /^(javascript|vbscript|data:text\/html|data:application)/.test(v)) c.removeAttribute(at.name);
+        else if(['values','to','from','by'].includes(nm) && /(^|;)(javascript|vbscript|data:text\/html)/.test(v)) c.removeAttribute(at.name); /* SVG animate/set targeting href */
+      });
+      walk(c);
+    });
+  };
+  walk(doc.body);
+  return doc.body.innerHTML;
+};
+A.safeImgSrc = function(u){ u = String(u||'').trim(); if(!u) return ''; if(/^(https?:|blob:|data:image\/|\/|\.\/|\.\.\/|assets\/)/i.test(u)) return u; if(/^[a-z][a-z0-9+.-]*:/i.test(u)) return ''; return u; };
 A.resolveSrc = function(src){
   if(!src) return '';
-  if(src.startsWith('asset:')){ const a = A.assetById(src.slice(6)); return a ? a.src : ''; }
-  return src;
+  if(src.startsWith('asset:')){ const a = A.assetById(src.slice(6)); return a ? A.safeImgSrc(a.src) : ''; }
+  return A.safeImgSrc(src);
 };
 A.usageMap = function(){
   const m = new Map(); const htmls = [];
@@ -426,6 +447,7 @@ A.exportParts = function(opts={}){
     if(n.type === 'image'){
       let src = n.src || '';
       if(src.startsWith('asset:')){ const a = A.assetById(src.slice(6)); src = a ? (a.src.startsWith('data:') ? 'assets/' + A.assetFile(a) : a.src) : ''; }
+      src = A.safeImgSrc(src);
       lines.push(`    <img${attrs} src="${A.escAttr(src)}" alt="${A.escAttr(n.alt || n.name)}">`); return;
     }
     if(T.textual) inner = A.esc(n.text || '');
@@ -560,7 +582,7 @@ function applyDom(d, n, f){
   } else if(A.TYPES[n.type].textual){
     if(d.contentEditable !== 'true' && d.textContent !== n.text) d.textContent = n.text;
   } else if(n.type === 'html'){
-    if(d._html !== n.html){ d.innerHTML = n.html || ''; d._html = n.html; }
+    if(d._html !== n.html){ d.innerHTML = A.canvasSafeHtml(n.html || ''); d._html = n.html; }
   }
 }
 A.renderCanvas = function(){ A.ensureFonts();
@@ -1242,20 +1264,31 @@ ui.contextMenu = function(x, y, onEl, opts){
   ui.menu(items, x, y);
 };
 
+/* keyboard: keep Tab inside a modal dialog (wraps first<->last) */
+A.trapTab = function(e, box){
+  if(e.key !== 'Tab' || !box) return;
+  const f = [...box.querySelectorAll('button,[href],input,select,textarea,[tabindex]')].filter(x => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length && !x.closest('[hidden]'));
+  if(!f.length){ e.preventDefault(); return; }
+  const first = f[0], last = f[f.length - 1], cur = document.activeElement;
+  if(!box.contains(cur)){ e.preventDefault(); first.focus(); }
+  else if(e.shiftKey && cur === first){ e.preventDefault(); last.focus(); }
+  else if(!e.shiftKey && cur === last){ e.preventDefault(); first.focus(); }
+};
 /* ---------- dialogs ---------- */
 ui.dialog = function({title, body, actions, wide, onOpen}){
   const root = $('#dialog-root'); const back = document.createElement('div'); back.className = 'dlg-back';
   const d = document.createElement('div'); d.className = 'dlg' + (wide ? ' wide' : ''); d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', title);
   d.innerHTML = `<header><h3>${A.esc(title)}</h3><button class="btn icon" aria-label="Close dialog">${ic('close')}</button></header><div class="dbody"></div><footer></footer>`;
   const bd = d.querySelector('.dbody'); if(typeof body === 'string') bd.innerHTML = body; else bd.appendChild(body);
-  const close = () => { back.remove(); };
+  const opener = document.activeElement;
+  const close = () => { if(!back.isConnected) return; back.remove(); try{ if(opener && opener.isConnected && opener !== document.body) opener.focus(); }catch(x){} };
   d.querySelector('header .btn').onclick = close;
   const ft = d.querySelector('footer');
   (actions || [{label:'Close'}]).forEach(a => { const b = document.createElement('button'); b.className = 'btn ' + (a.primary ? 'primary' : 'outline') + (a.danger ? ' danger' : ''); b.textContent = a.label;
     b.onclick = () => { const r = a.run ? a.run(d) : undefined; if(r !== false) close(); }; ft.appendChild(b); });
   back.appendChild(d); root.appendChild(back);
   back.addEventListener('pointerdown', e => { if(e.target === back) close(); });
-  d.addEventListener('keydown', e => { if(e.key === 'Escape'){ e.stopPropagation(); close(); } if(e.key === 'Enter' && e.target.tagName === 'INPUT'){ const p = ft.querySelector('.primary'); if(p) p.click(); } });
+  d.addEventListener('keydown', e => { A.trapTab(e, d); if(e.key === 'Escape'){ e.stopPropagation(); close(); } if(e.key === 'Enter' && e.target.tagName === 'INPUT'){ const p = ft.querySelector('.primary'); if(p) p.click(); } });
   const f = d.querySelector('input,textarea') || ft.querySelector('.primary') || ft.querySelector('button'); if(f) setTimeout(() => f.focus(), 30);
   if(onOpen) onOpen(d, close);
   return {close, el:d};
@@ -1481,7 +1514,15 @@ ui.renderLayerActions = function(){
 };
 ui.renderLayers = function(){
   ui.renderLayerActions();
-  const host = $('#layers'); if(host.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+  const host = $('#layers'); if(host.contains(document.activeElement) && document.activeElement.tagName === 'INPUT'){ ui.__layerSig = null; return; }
+  const sigRefs = [], sigParts = [A.sel.join(','), A.state.root.length ? 1 : 0];
+  (function sw(nodes, d){ for(let i = nodes.length - 1; i >= 0; i--){ const n = nodes[i]; sigRefs.push(n); const ka = A.kidArr(n);
+    sigParts.push(d + ':' + n.id + ':' + n.name + ':' + n.type + ':' + (n.visible === false ? 'h' : '') + (n.locked ? 'l' : '') + (n.hid ? 'x' : '') + ':' + (n.type === 'image' ? A.srcThumb(n.src) : '') + ':' + (ka ? (expanded.has(n.id) ? 'o' : 'c') + ka.length : ''));
+    if(ka && expanded.has(n.id)) sw(ka, d + 1); } })(A.state.root, 0);
+  const sig = sigParts.join('|');
+  const lr = ui.__layerSig;
+  if(lr && lr.sig === sig && lr.host === host && host.firstChild && dragId === null && !host.querySelector('input') && lr.refs.length === sigRefs.length && lr.refs.every((r, i) => r === sigRefs[i])) return;
+  ui.__layerSig = {sig, host, refs: sigRefs};
   const frag = document.createDocumentFragment();
   host.innerHTML = '';
   if(!A.state.root.length){ host.innerHTML = '<div class="empty">No layers yet.<br>Add elements from the toolbar.</div>'; return; }
@@ -1510,7 +1551,7 @@ ui.renderLayers = function(){
         if(e.shiftKey || e.ctrlKey || e.metaKey) A.select([id], true); else A.select([id]);
       });
       row.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); if(!A.sel.includes(n.id)) A.select([n.id]); ui.contextMenu(e.clientX, e.clientY, true, {layer:n}); });
-      row.addEventListener('keydown', e => { if(e.key === 'Enter' && e.target === row){ A.select([n.id]); } if(e.key === 'F2'){ startRename(row, n); } if(e.key === ' ' && e.target === row){ e.preventDefault(); A.select([n.id]); } });
+      row.addEventListener('keydown', e => { if(e.target === row && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End')){ const rs = [...host.querySelectorAll('.layer')]; const i = rs.indexOf(row); const j = e.key === 'Home' ? 0 : e.key === 'End' ? rs.length - 1 : i + (e.key === 'ArrowDown' ? 1 : -1); if(rs[j]){ e.preventDefault(); rs[j].focus(); } return; } if(e.key === 'Enter' && e.target === row){ A.select([n.id]); } if(e.key === 'F2'){ startRename(row, n); } if(e.key === ' ' && e.target === row){ e.preventDefault(); A.select([n.id]); } });
       row.addEventListener('dragstart', e => { dragId = n.id; row.classList.add('dragging'); e.dataTransfer.setData('text/plain', n.id); e.dataTransfer.effectAllowed = 'move'; });
       row.addEventListener('dragend', () => { dragId = null; $$('.layer').forEach(r => r.classList.remove('dragging', 'drop-above', 'drop-below', 'drop-inside')); });
       row.addEventListener('dragover', e => { if(!dragId || dragId === n.id) return; const f = A.find(n.id); if(f && f.path.some(p => p.id === dragId)) return; e.preventDefault();
@@ -2322,6 +2363,23 @@ const DEF_BP = {tablet:1024, mobile:640};
 const R = A.resp = {ctx:'base', preset:'desktop', zoomMode:'fit'};
 let proj = null;   /* Map id -> {P:{prop:effective}, B:{prop:base}} while a breakpoint is projected */
 let baseAb = null;
+/* untrusted project data: keep only known responsive keys with plain finite numbers (strings would reach CSS output and the inspector) */
+const RS_KEYS = {x:1, y:1, w:1, h:1, fs:1, pad:1, opacity:1, hid:1};
+A.cleanRs = function(rs){
+  if(!rs || typeof rs !== 'object' || Array.isArray(rs)) return undefined; const out = {};
+  ['tablet', 'mobile'].forEach(bp => { const r = rs[bp]; if(!r || typeof r !== 'object') return; const c = {};
+    Object.keys(RS_KEYS).forEach(k => { const v = r[k]; if(v === undefined) return; if(k === 'hid'){ if(typeof v === 'boolean') c.hid = v; } else if(typeof v === 'number' && isFinite(v)) c[k] = v; });
+    if(Object.keys(c).length) out[bp] = c; });
+  return Object.keys(out).length ? out : undefined;
+};
+const normState0 = A.normalizeState;
+A.normalizeState = function(p){
+  const st = normState0.apply(this, arguments);
+  A.walk(st.root, n => { if(n.rs !== undefined){ const c = A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; } });
+  if(st.vp && typeof st.vp === 'object'){ const v = st.vp, ok = k => typeof v[k] === 'number' && isFinite(v[k]) && v[k] >= 1 && v[k] <= 20000; if(!['desktop', 'laptop', 'tablet', 'mobile', 'custom'].includes(v.preset)) v.preset = 'desktop'; ['w', 'h', 'dw', 'dh'].forEach(k => { if(!ok(k)) delete v[k]; }); } else if(st.vp !== undefined) delete st.vp;
+  if(st.bps !== undefined){ const b = st.bps; if(!b || typeof b !== 'object' || !(isFinite(+b.tablet) && isFinite(+b.mobile))) delete st.bps; }
+  return st;
+};
 const bps = () => { const b = (A.state && A.state.bps) || {}; const t = +b.tablet || DEF_BP.tablet, m = +b.mobile || DEF_BP.mobile; return {tablet:Math.max(t, m + 1), mobile:Math.min(m, t - 1)}; };
 R.bps = bps;
 const chain = ctx => ctx === 'mobile' ? ['tablet', 'mobile'] : ctx === 'tablet' ? ['tablet'] : [];
@@ -2504,7 +2562,7 @@ function renderStrip(){
     const n = f.node, hs = R.hideState(n);
     h += '<div class="rs-row"><span>Hide on</span>' + ['base', 'tablet', 'mobile'].map(k => `<button class="rs-hide" data-lv="${k}" aria-pressed="${hs[k]}">${k === 'base' ? 'Desktop' : k[0].toUpperCase() + k.slice(1)}</button>`).join('') + '</div>';
     const ov = R.overridesOf(n);
-    if(ov.length){ h += '<div class="rs-ov">' + ov.map(o => `<button class="rs-chip" data-bp="${o.bp}" data-p="${o.prop}" aria-label="Reset ${o.bp} ${LBL[o.prop]} to inherited value" data-tip="Reset to inherited value">${o.bp} · ${LBL[o.prop]}: ${o.value} ✕</button>`).join('') + '<button class="rs-chip all" data-all="1">Reset all overrides</button></div>'; }
+    if(ov.length){ h += '<div class="rs-ov">' + ov.map(o => `<button class="rs-chip" data-bp="${A.escAttr(o.bp)}" data-p="${A.escAttr(o.prop)}" aria-label="Reset ${A.escAttr(o.bp)} ${A.escAttr(LBL[o.prop] || o.prop)} to inherited value" data-tip="Reset to inherited value">${A.esc(o.bp)} · ${A.esc(LBL[o.prop] || o.prop)}: ${A.esc(String(o.value))} ✕</button>`).join('') + '<button class="rs-chip all" data-all="1">Reset all overrides</button></div>'; }
     else h += '<div class="rs-note">No breakpoint overrides on this element.</div>';
     d.innerHTML = h; host.prepend(d);
     $$('.rs-hide', d).forEach(b => b.onclick = () => R.setHide(n.id, b.dataset.lv, b.getAttribute('aria-pressed') !== 'true'));
@@ -3174,7 +3232,7 @@ pm.build = function(){
   document.body.appendChild(el);
   el.querySelector('#pm-close').onclick = pm.close;
   el.addEventListener('pointerdown', e => { if(e.target === el) pm.close(); });
-  el.addEventListener('keydown', e => { if(e.key === 'Escape' && !document.querySelector('#dialog-root .dlg-back')){ e.stopPropagation(); pm.close(); } });
+  el.addEventListener('keydown', e => { if(!document.querySelector('#dialog-root .dlg-back')) A.trapTab(e, el.querySelector('.pm')); if(e.key === 'Escape' && !document.querySelector('#dialog-root .dlg-back')){ e.stopPropagation(); pm.close(); } });
   el.querySelector('#pm-sort').value = pm.sort;
   el.querySelector('#pm-sort').onchange = e => { pm.sort = e.target.value; try{ localStorage.setItem(SORTK, pm.sort); }catch(x){} pm.render(); };
   el.querySelector('#pm-new').onclick = () => pm.newProject();
@@ -3182,9 +3240,9 @@ pm.build = function(){
   el.querySelector('#pm-legacy').onclick = async () => { const r = await A.migrateLegacy({force:true}); if(r.status === 'migrated'){ A.toast('Imported your previous project' + (r.missingAssets ? ' (' + r.missingAssets + ' image(s) were missing from the asset library)' : '')); await A.openProject(r.pid); pm.close(); } else if(r.status === 'failed') A.toast('Could not import it (' + r.why + '). The old save was left untouched.', true); else A.toast('Nothing to import'); pm.render(); };
 };
 pm.open = async function(){
-  pm.build(); await A.flush(); await A.refreshRefs(); pm.el.hidden = false; document.body.classList.add('pm-open'); pm.render(); setTimeout(() => { const f = pm.el.querySelector('.pm-card.active .open, #pm-new'); if(f) f.focus(); }, 30);
+  pm.build(); if(!pm.isOpen()) pm.opener = document.activeElement; await A.flush(); await A.refreshRefs(); pm.el.hidden = false; document.body.classList.add('pm-open'); pm.render(); setTimeout(() => { const f = pm.el.querySelector('.pm-card.active .open, #pm-new'); if(f) f.focus(); }, 30);
 };
-pm.close = () => { if(pm.el){ pm.el.hidden = true; document.body.classList.remove('pm-open'); } };
+pm.close = () => { if(pm.el){ const was = !pm.el.hidden; pm.el.hidden = true; document.body.classList.remove('pm-open'); if(was && pm.opener && pm.opener.isConnected && pm.opener !== document.body){ try{ pm.opener.focus(); }catch(x){} } pm.opener = null; } };
 pm.isOpen = () => !!pm.el && !pm.el.hidden;
 pm.renderList = function(metas){
   const list = pm.el.querySelector('#pm-list'); list.innerHTML = '';
