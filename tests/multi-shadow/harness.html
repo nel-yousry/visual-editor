@@ -1,0 +1,64 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="/index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Multiple box shadows: first shadow keeps its old fields (sh), extra shadows live in node.shx (max 6 extra = 7 total).
+// Real editor in Chrome: model, CSS export (rendered), old-project compatibility, import, undo/redo, inspector UI, untrusted data.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;
+const nsh=s=>s==='none'?0:s.split(/,(?![^(]*\))/).length;
+let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode('rect');n.x=100;n.y=100;A.state.root.push(n);const m=A.newNode('rect');m.x=400;m.y=100;A.state.root.push(m);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+async function renderAt(html,vw){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
+ await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type=rect]');return {fr,cs:fr.contentWindow.getComputedStyle(el)}}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;const A=W.A,d=W.document;
+ // old project (no shx) exports exactly like before
+ {const id=build();const n=A.find(id).node;n.sh={x:0,y:24,b:60,c:'rgba(23,24,27,0.18)'};
+  const css=A.exportParts().css;ok('old project: single shadow CSS unchanged',css.includes('box-shadow: 0px 24px 60px rgba(23,24,27,0.18);'),css.slice(0,400));
+  ok('old project: no shx key appears',!('shx' in A.canonState().root[0])&&!J(A.canonState()).includes('shx'),'');
+  const css2=(()=>{const m=A.find(id).node;m.sh={x:0,y:0,b:0,c:'rgba(0,0,0,0.35)'};return A.exportParts().css})();ok('old project: no shadow means no box-shadow line',!css2.includes('box-shadow'),'');}
+ // several shadows
+ {const id=build();const n=A.find(id).node;n.sh={x:0,y:4,b:8,c:'#000000'};n.shx=[{x:0,y:8,b:16,c:'#ff0000'},{x:0,y:16,b:32,c:'rgba(0,0,255,0.5)'}];A.commit();
+  const css=A.exportParts().css;ok('export: three shadows in one box-shadow line, in order',/box-shadow: 0px 4px 8px #000000, 0px 8px 16px #ff0000, 0px 16px 32px rgba\(0,0,255,0\.5\);/.test(css),css.slice(0,500));
+  const r=await renderAt(A.standaloneHTML(),1000);ok('export rendered in Chrome: 3 shadows',nsh(r.cs.boxShadow)===3,r.cs.boxShadow);r.fr.remove();
+  const live=d.querySelector('#artboard .el[data-id="'+id+'"], #artboard [data-id="'+id+'"]');ok('canvas shows 3 shadows',live&&nsh(W.getComputedStyle(live).boxShadow)===3,live&&W.getComputedStyle(live).boxShadow);
+  // first shadow zero but extras present
+  n.sh={x:0,y:0,b:0,c:'#000'};A.commit();ok('first shadow empty: extra shadows still export',/box-shadow: 0px 8px 16px #ff0000, 0px 16px 32px/.test(A.exportParts().css),A.exportParts().css.slice(0,300));}
+ // limit and UI
+ {const id=build();A.sel=[id];A.ui.renderInspector();const add=d.querySelector('#sh2-add');
+  ok('UI: More shadows section shown for single element',!d.querySelector('#sec-shadows2').hidden,'');
+  for(let i=0;i<9;i++){A.ui.renderInspector();d.querySelector('#sh2-add').click()}
+  const n=A.find(id).node;ok('UI: limit is 6 extra shadows (7 total)',n.shx.length===6,n.shx.length);
+  A.ui.renderInspector();ok('UI: add button disabled at the limit',d.querySelector('#sh2-add').disabled,'');
+  ok('UI: one row per extra shadow',d.querySelectorAll('.sh2-row').length===6,d.querySelectorAll('.sh2-row').length);
+  const x0=d.querySelector('[aria-label="Shadow 2 X"]');x0.value='7';x0.dispatchEvent(new W.Event('input',{bubbles:true}));x0.dispatchEvent(new W.Event('change',{bubbles:true}));
+  ok('UI: typing X changes the model',A.find(id).node.shx[0].x===7,J(A.find(id).node.shx[0]));
+  ok('UI: typing does not rebuild the row (focus kept)',d.querySelector('[aria-label="Shadow 2 X"]')===x0,'row was rebuilt');
+  const bb=d.querySelector('[aria-label="Shadow 3 B"]');bb.value='-5';bb.dispatchEvent(new W.Event('change',{bubbles:true}));ok('UI: negative blur is clamped to 0',A.find(id).node.shx[1].b===0,J(A.find(id).node.shx[1]));
+  const col=d.querySelector('[aria-label="Shadow 2 color"]');col.value='#ff0000';col.dispatchEvent(new W.Event('change',{bubbles:true}));ok('UI: colour pick changes shadow colour',A.find(id).node.shx[0].c==='#ff0000'||/255,0,0/.test(A.find(id).node.shx[0].c),J(A.find(id).node.shx[0]));
+  A.undo();ok('undo reverts the colour change',A.find(id).node.shx[0].c!=='#ff0000',J(A.find(id).node.shx[0]));A.redo();ok('redo re-applies it',/ff0000|255,0,0/.test(A.find(id).node.shx[0].c),J(A.find(id).node.shx[0]));
+  A.ui.renderInspector();d.querySelector('[aria-label="Remove shadow 2"]').click();ok('UI: remove deletes that shadow',A.find(id).node.shx.length===5,A.find(id).node.shx.length);
+  for(let i=0;i<5;i++){A.ui.renderInspector();d.querySelector('[aria-label="Remove shadow 2"]').click()}ok('UI: removing all deletes shx key',!('shx' in A.find(id).node),J(A.find(id).node.shx));
+  A.undo();ok('undo brings back the last removed shadow',A.find(id).node.shx&&A.find(id).node.shx.length===1,J(A.find(id).node.shx));
+  // not offered for several selected elements
+  A.sel=A.state.root.map(n=>n.id);A.ui.renderInspector();ok('UI: hidden when several elements are selected',d.querySelector('#sec-shadows2').hidden,'');
+  A.sel=[];A.ui.renderInspector();ok('UI: hidden with nothing selected',d.querySelector('#sec-shadows2').hidden,'');}
+ // save / load / JSON
+ {const id=build();const n=A.find(id).node;n.shx=[{x:1,y:2,b:3,c:'#123456'}];A.commit();const saved=JSON.parse(J(A.canonState()));A.state=A.normalizeState(saved);A.histReset();A.resp.onLoad();A.refresh(true);
+  ok('save/load keeps extra shadows',J(A.find(id).node.shx)===J([{x:1,y:2,b:3,c:'#123456'}]),J(A.find(id).node.shx));}
+ // untrusted data
+ {const id=build();const st=JSON.parse(J(A.canonState()));st.root[0].shx=[{x:0,y:0,b:1,c:'url(javascript:1)'},{x:'1',y:2,b:3,c:'#000'},{x:1,y:1,b:1,c:'red;}x{'}].concat(Array.from({length:10},(_,i)=>({x:i,y:0,b:1,c:'#000'})));
+  const out=A.normalizeState(st).root[0].shx;ok('untrusted shx: bad entries dropped and list capped at 6',out.length===6&&out.every(e=>/^#000$/.test(e.c)),J(out));
+  const st2=JSON.parse(J(A.canonState()));st2.root[0].shx='nope';ok('untrusted shx: non-array removed',!('shx' in A.normalizeState(st2).root[0]),'');}
+ // parser
+ {const L=A.parseShadows('rgba(0, 0, 0, 0.2) 0px 4px 8px 0px, rgb(255, 0, 0) 1px 2px 3px 0px, inset 0 0 5px 0 #000, #00ff00 4px 5px 6px');
+  ok('parseShadows: keeps outer shadows, skips inset, splits on top-level commas',L.length===3&&L[0].c==='rgba(0, 0, 0, 0.2)'&&L[1].c==='#ff0000'&&L[2].c==='#00ff00'&&L[2].x===4,J(L));
+  ok('parseShadows: none and empty',A.parseShadows('none').length===0&&A.parseShadows('').length===0,'');}
+ // import from code (base) and responsive
+ {const id=build();const n=A.find(id).node;n.sh={x:0,y:1,b:2,c:'#000000'};n.shx=[{x:0,y:3,b:4,c:'#ff0000'},{x:0,y:5,b:6,c:'#00ff00'}];A.commit();const p=A.exportParts();const res=await A.code.parse(p.html,p.css);let imp=null;A.walk(res.root,x=>{if(x.id===id)imp=x});
+  ok('import from code: all three shadows come back',imp&&imp.sh.y===1&&imp.shx&&imp.shx.length===2&&imp.shx[1].c==='#00ff00',J(imp&&[imp.sh,imp.shx]));}
+ // tablet gets its own shadow stack, desktop keeps its stack
+ {const id=build();const n=A.find(id).node;n.shx=[{x:0,y:3,b:4,c:'#ff0000'}];A.commit();A.resp.setViewport('tablet');const t=A.find(id).node;t.shx=[];delete t.shx;A.commit();
+  ok('tablet: removing all extra shadows is a tablet-only override',J(A.canonState().root[0].rs.tablet.shx)==='[]'&&A.canonState().root[0].shx.length===1,J(A.canonState().root[0]));
+  const css=A.exportParts().css;ok('export: tablet media rule turns the shadow off',/max-width: 1024px\)[^]*box-shadow: none/.test(css),css.slice(css.indexOf('@media')));
+  A.resp.setViewport('desktop');ok('desktop keeps its extra shadow',A.find(id).node.shx.length===1,'');}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

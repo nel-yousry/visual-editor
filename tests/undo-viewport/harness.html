@@ -1,0 +1,40 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="/index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Undo/redo restores the DESIGN, never the viewport. Before the fix an old history entry carried the viewport it was taken in,
+// so undo after switching viewport put the editor on the wrong size / wrong breakpoint.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const PRE={desktop:[1280,800,'base'],laptop:[1366,768,'base'],tablet:[768,1024,'tablet'],mobile:[390,844,'mobile']};
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode('rect');n.x=100;n.y=100;n.w=200;n.h=100;A.state.root.push(n);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+const nd=id=>W.A.find(id).node;
+const state=(label,p)=>{const A=W.A,e=PRE[p];const bar=W.document.querySelector('#vp-bar [aria-pressed=true]');const pressed=bar&&bar.dataset.vp;
+ ok(label+': viewport stays '+p+' (ctx '+e[2]+')',A.resp.ctx===e[2]&&A.state.artboard.w===e[0]&&A.state.artboard.h===e[1]&&A.state.vp&&A.state.vp.preset===p&&pressed===p,
+  'ctx '+A.resp.ctx+' ab '+A.state.artboard.w+'x'+A.state.artboard.h+' vp '+J(A.state.vp)+' bar '+pressed)};
+const dsize=label=>{const c=W.A.canonState();ok(label+': design artboard still 1280x800 in canonical state',c.artboard.w===1280&&c.artboard.h===800,c.artboard.w+'x'+c.artboard.h)};
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;const A=W.A;
+ // 1. edit at tablet, go to desktop, undo
+ {const id=build();A.resp.setViewport('tablet');nd(id).x=300;A.commit();A.resp.setViewport('desktop');A.undo();
+  state('tablet edit, desktop, undo','desktop');ok('...and the tablet edit really was undone',nd(id).x===100&&!A.canonState().root[0].rs,J(A.canonState().root[0]));dsize('1');
+  A.redo();state('...redo','desktop');ok('...redo: desktop still shows base x',nd(id).x===100,nd(id).x);A.resp.setViewport('tablet');ok('...tablet shows redone x',nd(id).x===300,nd(id).x);}
+ // 2. edit on desktop, then tablet edit, undo while on tablet
+ {const id=build();nd(id).x=150;A.commit();A.resp.setViewport('tablet');nd(id).x=250;A.commit();A.undo();
+  state('desktop edit, tablet edit, undo','tablet');ok('...tablet x back to inherited 150',nd(id).x===150,nd(id).x);A.undo();state('...undo again','tablet');ok('...desktop edit undone, tablet shows 100',nd(id).x===100,nd(id).x);dsize('2');
+  A.redo();A.redo();state('...redo twice','tablet');ok('...tablet x 250 again',nd(id).x===250,nd(id).x);A.resp.setViewport('desktop');ok('...desktop x 150',nd(id).x===150,nd(id).x);}
+ // 3. mobile viewport, undo across snapshots made in other viewports
+ {const id=build();A.resp.setViewport('tablet');nd(id).w=111;A.commit();A.resp.setViewport('desktop');nd(id).h=77;A.commit();A.resp.setViewport('mobile');nd(id).x=5;A.commit();
+  A.undo();state('mobile: undo 1','mobile');A.undo();state('mobile: undo 2 (crosses a desktop snapshot)','mobile');A.undo();state('mobile: undo 3 (crosses the tablet snapshot)','mobile');
+  A.redo();A.redo();A.redo();state('mobile: redo x3','mobile');ok('mobile: all three edits are back',nd(id).x===5&&nd(id).w===111&&nd(id).h===77,J([nd(id).x,nd(id).w,nd(id).h]));dsize('3');}
+ // 4. laptop viewport: preview only, design size must stay
+ {const id=build();A.resp.setViewport('laptop');nd(id).fill='#ff0000';A.commit();A.resp.setViewport('desktop');nd(id).fill='#00ff00';A.commit();A.resp.setViewport('laptop');A.undo();
+  state('laptop: undo after switching viewport','laptop');dsize('4');ok('...export keeps design size',/width: 1280px;\s*height: 800px/.test(A.exportParts().css),'');
+  A.resp.setViewport('desktop');state('...back to desktop','desktop');}
+ // 5. custom viewport
+ {const id=build();A.resp.setViewport('custom',500,900);nd(id).x=9;A.commit();A.resp.setViewport('tablet');nd(id).x=19;A.commit();A.resp.setViewport('custom',500,900);A.undo();
+  ok('custom 500x900: undo keeps custom viewport',A.state.vp.preset==='custom'&&A.state.artboard.w===500&&A.state.artboard.h===900&&A.resp.ctx==='mobile','vp '+J(A.state.vp)+' ctx '+A.resp.ctx);dsize('5');}
+ // 6. snapshot taken in one viewport must not change the viewport of the live editor, nor the saved vp
+ {const id=build();A.resp.setViewport('mobile');nd(id).x=1;A.commit();A.resp.setViewport('desktop');nd(id).x=2;A.commit();A.undo();
+  ok('save after undo records the current viewport (desktop), not the old one',A.canonState().vp&&A.canonState().vp.preset==='desktop',J(A.canonState().vp));}
+ // 7. undo button / keyboard use the same path
+ {const id=build();A.resp.setViewport('tablet');nd(id).x=300;A.commit();A.resp.setViewport('desktop');W.document.querySelector('#btn-undo').click();state('undo button after viewport switch','desktop');}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

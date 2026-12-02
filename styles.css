@@ -584,3 +584,9 @@ body.cs-dragging iframe{pointer-events:none}
 .rs-ov{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .rs-chip{border-color:var(--warn)}
 @media (max-width:720px){.rs-hide,.rs-chip{min-height:40px}}
+
+/* Step 2: controls that have an override at the active viewport, and the extra shadows list */
+.rs-ov{outline:1.5px solid #ff9f1a;outline-offset:1px;border-radius:6px}
+.sh2-row{padding:6px 0;border-bottom:1px solid var(--line,rgba(128,128,128,.25))}
+.sh2-tools{display:flex;align-items:center;gap:8px;margin-top:6px}
+.sh2-c{width:34px;height:28px;padding:0;border:0;background:none}

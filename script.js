@@ -407,7 +407,9 @@ A.cssProps = function(n, par){
   if(n.bw > 0 && n.type !== 'line' && n.bs !== 'none') p['border'] = n.bw + 'px ' + (['dashed','dotted','double'].includes(n.bs) ? n.bs : 'solid') + ' ' + n.bc; else p['border'] = '0';
   if(n.type === 'line' && (n.bs === 'dashed' || n.bs === 'dotted') && n.fill){ const d = n.bs === 'dashed' ? 10 : 4, g = n.bs === 'dashed' ? 6 : 6; p['background'] = `repeating-linear-gradient(90deg, ${n.fill} 0 ${d}px, transparent ${d}px ${d+g}px)`; }
   if(n.type === 'circle' || n.type === 'ellipse') p['border-radius'] = '50%'; else if(n.br > 0) p['border-radius'] = n.br + 'px';
-  const s = n.sh; if(s && (s.b || s.x || s.y)) p['box-shadow'] = `${s.x}px ${s.y}px ${s.b}px ${s.c}`;
+  const s = n.sh, shl = []; if(s && (s.b || s.x || s.y)) shl.push(`${s.x}px ${s.y}px ${s.b}px ${s.c}`);
+  if(Array.isArray(n.shx)) n.shx.forEach(e => { if(e && (e.b || e.x || e.y)) shl.push(`${e.x}px ${e.y}px ${e.b}px ${e.c}`); });
+  if(shl.length) p['box-shadow'] = shl.join(', ');
   if(n.blur > 0) p['filter'] = 'blur(' + n.blur + 'px)';
   if(n.type === 'polygon') p['clip-path'] = A.polyClip(n.sides); else if(n.clip) p['clip-path'] = n.clip;
   if(A.TYPES[n.type].textual){
@@ -1600,7 +1602,7 @@ ui.layout = function(){
 };
 
 /* ---------- inspector ---------- */
-const INS = {built:false, fields:{}};
+const INS = {built:false, fields:{}}; ui.INS = INS;
 const get = (n, p) => p.split('.').reduce((o, k) => o == null ? o : o[k], n);
 const setp = (n, p, v) => { const ks = p.split('.'); let o = n; while(ks.length > 1) o = o[ks.shift()]; o[ks[0]] = v; };
 function toHex(c){
@@ -1749,6 +1751,13 @@ function buildInspector(){
   s.appendChild(row('Shadow', colorField('sh.c', {aria:'Shadow color'}))); s.appendChild(shh);
   host.appendChild(s);
 
+  // more shadows (Step 2 stabilization): extra box shadows after the first one, up to 6 more (7 in total)
+  s = section('shadows2', 'More shadows'); { const lst = document.createElement('div'); lst.id = 'sh2-list'; s.appendChild(lst);
+    const add = document.createElement('button'); add.className = 'btn outline'; add.id = 'sh2-add'; add.textContent = 'Add shadow';
+    add.onclick = () => { const n = targets()[0]; if(!n) return; const a = Array.isArray(n.shx) ? n.shx : (n.shx = []); if(a.length >= 6) return; a.push({x:0, y:8, b:24, c:'rgba(0,0,0,0.25)'}); A.commit(); };
+    s.appendChild(add); const hn = document.createElement('p'); hn.className = 'hint'; hn.textContent = 'Shadows stack in order, the first one on top. No spread or inset yet.'; s.appendChild(hn); }
+  host.appendChild(s);
+
   // shape
   s = section('shape', 'Shape'); const shs = selectField('clip', [['', 'Rectangle'], ...Object.entries(A.SHAPES).filter(e => e[1]).map(e => [e[1], e[0][0].toUpperCase() + e[0].slice(1)])], 'Shape type'); s.appendChild(row('Type', shs)); host.appendChild(s);
 
@@ -1826,6 +1835,27 @@ function buildInspector(){
   INS.built = true;
 }
 function fmt(v){ return typeof v === 'number' ? String(A.round(v, 2)) : v; }
+function renderShadows2(n){
+  const lst = $('#sh2-list'), arr = Array.isArray(n.shx) ? n.shx : [], key = n.id + JSON.stringify(arr);
+  const add = $('#sh2-add'); add.disabled = arr.length >= 6; add.textContent = arr.length >= 6 ? 'Shadow limit reached (7)' : 'Add shadow';
+  if(lst.dataset.key === key) return; lst.dataset.key = key; lst.innerHTML = '';
+  arr.forEach((e, i) => {
+    const r = document.createElement('div'); r.className = 'sh2-row'; r.dataset.i = i;
+    const mk = (k, label, min) => { const l = document.createElement('label'); l.className = 'fld'; l.innerHTML = `<label>${label}</label><input type="number" ${min !== undefined ? 'min="' + min + '"' : ''} aria-label="Shadow ${i + 2} ${label}">`; const inp = l.querySelector('input'); inp.value = fmt(e[k]);
+      const set = c => { const v = parseFloat(inp.value); if(isNaN(v)) return; e[k] = min !== undefined ? Math.max(min, v) : v; lst.dataset.key = n.id + JSON.stringify(n.shx); c ? A.commit() : A.live(); };
+      inp.addEventListener('input', () => set(false)); inp.addEventListener('change', () => set(true)); return l; };
+    const cp = document.createElement('input'); cp.type = 'color'; cp.className = 'sh2-c'; cp.setAttribute('aria-label', 'Shadow ' + (i + 2) + ' color'); cp.value = toHex(e.c);
+    const alpha = document.createElement('input'); alpha.type = 'number'; alpha.min = 0; alpha.max = 100; alpha.step = 5; alpha.className = 'sh2-a'; alpha.setAttribute('aria-label', 'Shadow ' + (i + 2) + ' opacity percent');
+    const am = /rgba\([^)]*,\s*([\d.]+)\s*\)/.exec(e.c); alpha.value = am ? Math.round(parseFloat(am[1]) * 100) : 100;
+    const setC = c => { const h = cp.value, a = A.clamp((parseFloat(alpha.value) || 0) / 100, 0, 1); e.c = a >= 1 ? h : `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${A.round(a, 2)})`; lst.dataset.key = n.id + JSON.stringify(n.shx); c ? A.commit() : A.live(); };
+    cp.addEventListener('input', () => setC(false)); cp.addEventListener('change', () => setC(true)); alpha.addEventListener('input', () => setC(false)); alpha.addEventListener('change', () => setC(true));
+    const del = document.createElement('button'); del.className = 'tgl'; del.setAttribute('aria-label', 'Remove shadow ' + (i + 2)); del.setAttribute('data-tip', 'Remove shadow'); del.textContent = '✕';
+    del.onclick = () => { n.shx.splice(i, 1); if(!n.shx.length) delete n.shx; A.commit(); };
+    const g = document.createElement('div'); g.className = 'grid3'; g.append(mk('x', 'X'), mk('y', 'Y'), mk('b', 'B', 0));
+    const g2 = document.createElement('div'); g2.className = 'sh2-tools'; const al = document.createElement('span'); al.className = 'u'; al.textContent = '%'; const aw = document.createElement('label'); aw.className = 'fld'; aw.style.width = '76px'; aw.appendChild(alpha); alpha.style.width = '100%'; g2.append(cp, aw, al, del);
+    r.append(g, g2); lst.appendChild(r);
+  });
+}
 ui.renderInspector = function(){
   if(!INS.built) buildInspector();
   const leaves = targets(), tops = A.topSel(), has = leaves.length > 0, S = INS.secs;
@@ -1839,6 +1869,7 @@ ui.renderInspector = function(){
   S.shape.hidden = !(single && first.type === 'shape'); S.polygon.hidden = !(single && first.type === 'polygon'); S.button.hidden = !(has && types.has('button')); S.frame.hidden = !(has && (types.has('frame') || types.has('container'))); S.image.hidden = !(single && first.type === 'image');
   S.html.hidden = !(single && first.type === 'html'); S.content.hidden = !(single && A.TYPES[first.type].textual);
   S.type.hidden = !anyText;
+  S.shadows2.hidden = !(single && !first.children && first.type !== 'line'); if(!S.shadows2.hidden) renderShadows2(first);
   if(has){
     const bb = tops.length === 1 && !tops[0].children ? first : A.bbox(tops);
     const setv = (k, v, dflt) => { const f = INS.fields[k]; if(f && document.activeElement !== f.el) f.el.value = v; };
@@ -2239,7 +2270,7 @@ async function parse(html, css){
       n.fill = colorOf(cs.backgroundColor); n.opacity = A.clamp(num(cs.opacity), 0, 1);
       const bw = num(cs.borderTopWidth); n.bw = cs.borderTopStyle === 'none' ? 0 : bw; n.bc = colorOf(cs.borderTopColor) || '#000000';
       const rad = cs.borderTopLeftRadius; n.br = rad.includes('%') ? 0 : A.round(num(rad)); if(type === 'circle' || rad.includes('%')) { if(type !== 'circle' && rad.includes('%') && num(rad) >= 50){ n.br = 9999; } }
-      const sh = cs.boxShadow; if(sh && sh !== 'none'){ const nums = (sh.replace(/rgba?\([^)]*\)/, '').match(/-?\d+(\.\d+)?px/g) || []).map(parseFloat); const cm = /(rgba?\([^)]*\))/.exec(sh); n.sh = {x:nums[0] || 0, y:nums[1] || 0, b:nums[2] || 0, c: cm ? cm[1] : 'rgba(0,0,0,0.35)'}; }
+      { const L = A.parseShadows(cs.boxShadow); if(L.length){ n.sh = L[0]; if(L.length > 1) n.shx = L.slice(1, 7); } }
       const fl = /blur\(([\d.]+)px\)/.exec(cs.filter || ''); n.blur = fl ? parseFloat(fl[1]) : 0;
       if(cs.clipPath && cs.clipPath !== 'none') n.clip = cs.clipPath;
       if(A.TYPES[type].textual){
@@ -2273,7 +2304,7 @@ async function parse(html, css){
     /* responsive overrides: @media (max-width: <breakpoint>px) rules on .e-<id> selectors */
     try{
       const B = A.resp.bps(); const unsupported = [];
-      const pxv = v => { const f = parseFloat(v); return isNaN(f) ? undefined : f; };
+      const pxv = v => { const f = parseFloat(v); return isNaN(f) ? undefined : f; }; const TA_IMPORT = ['left', 'center', 'right', 'justify'];
       const visit = rules => Array.from(rules).forEach(r => {
         if(r.type !== 4){ return; }
         const m = /^\(\s*max-width:\s*([\d.]+)px\s*\)$/.exec(r.conditionText.trim()); const bp = m ? (+m[1] === B.tablet ? 'tablet' : +m[1] === B.mobile ? 'mobile' : '') : '';
@@ -2289,6 +2320,19 @@ async function parse(html, css){
           if(st.padding){ const parts = st.padding.split(/\s+/); v = pxv(parts[parts.length === 1 ? 0 : 1]); if(v !== undefined) o.pad = v; }
           if(st.opacity !== '' && !isNaN(parseFloat(st.opacity))) o.opacity = A.clamp(parseFloat(st.opacity), 0, 1);
           if(st.display) o.hid = st.display === 'none';
+          { const c = k => colorOf(k); const col = v => { v = c(v); return A.okColor(v) ? v : undefined; };
+            if(st.color && A.TYPES[n.type].textual){ const x = col(st.color); if(x) o.color = x; }
+            if(st.background && st.background !== 'none'){ const x = col(st.backgroundColor); if(x !== undefined) o.fill = x; } else if(st.background === 'none') o.fill = '';
+            if(st.borderTopColor){ const x = col(st.borderTopColor); if(x) o.bc = x; }
+            if(st.borderTopWidth !== ''){ const x = pxv(st.borderTopWidth); if(x !== undefined) o.bw = x; }
+            if(st.borderTopStyle){ if(['solid', 'dashed', 'dotted', 'double'].includes(st.borderTopStyle)) o.bs = st.borderTopStyle; }
+            if(st.borderTopLeftRadius && !/%/.test(st.borderTopLeftRadius)){ const x = pxv(st.borderTopLeftRadius); if(x !== undefined) o.br = x; }
+            if(st.transform){ if(st.transform === 'none') o.rot = 0; else { const mt = /rotate\(\s*(-?[\d.]+)deg\s*\)/.exec(st.transform); if(mt) o.rot = A.round(parseFloat(mt[1]), 1); } }
+            if(st.lineHeight && /^[\d.]+$/.test(st.lineHeight)) o.lh = parseFloat(st.lineHeight);
+            if(st.textAlign && TA_IMPORT.includes(st.textAlign)) o.ta = st.textAlign;
+            if(st.objectFit && ['cover', 'contain', 'fill', 'none', 'scale-down'].includes(st.objectFit)) o.fit = st.objectFit;
+            if(st.objectPosition){ const op = st.objectPosition.split(' ').map(parseFloat); if(op.length === 2 && isFinite(op[0]) && isFinite(op[1])){ o.px = op[0]; o.py = op[1]; } }
+            if(st.boxShadow){ const L = A.parseShadows(st.boxShadow); if(st.boxShadow === 'none'){ o.sh = {x:0, y:0, b:0, c:'rgba(0,0,0,0.35)'}; o.shx = []; } else if(L.length){ o.sh = L[0]; o.shx = L.slice(1, 7); } } }
           if(Object.keys(o).length){ n.rs = n.rs || {}; n.rs[bp] = Object.assign(n.rs[bp] || {}, o); }
         });
       });
@@ -2298,6 +2342,13 @@ async function parse(html, css){
     return {ab, root, unsupported: res_unsupported};
   } finally { fr.remove(); }
 }
+/* box-shadow list -> [{x,y,b,c}] (outer shadows only; spread and inset are not modelled and are skipped) */
+A.parseShadows = function(v){
+  if(!v || v === 'none') return []; const parts = []; let d = 0, cur = '';
+  for(const ch of v){ if(ch === '(') d++; if(ch === ')') d--; if(ch === ',' && d === 0){ parts.push(cur); cur = ''; } else cur += ch; } parts.push(cur);
+  return parts.map(sp => { if(/\binset\b/.test(sp)) return null; const cm = /(rgba?\([^)]*\)|#[0-9a-f]{3,8}\b)/i.exec(sp); const nums = (sp.replace(/rgba?\([^)]*\)/, '').match(/-?\d+(\.\d+)?px/g) || []).map(parseFloat);
+    return {x:nums[0] || 0, y:nums[1] || 0, b:Math.max(0, nums[2] || 0), c: cm ? colorOf(cm[1]) || 'rgba(0,0,0,0.35)' : 'rgba(0,0,0,0.35)'}; }).filter(Boolean);
+};
 function colorOf(c){ if(!c || c === 'transparent' || /^rgba\(\s*0,\s*0,\s*0,\s*0\s*\)$/.test(c)) return ''; const m = /^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/.exec(c); if(m) return '#' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join(''); return c; }
 
 code.parse = parse;
@@ -2358,24 +2409,44 @@ code.leave = async function(){ if(dirtyCode){ clearTimeout(applyTimer); await co
 'use strict';
 const A = window.A, $ = A.$, $$ = A.$$;
 const RP = ['x', 'y', 'w', 'h', 'fs', 'pad', 'opacity'];
+/* Step 2: more per-viewport properties. color = text color, fill = background, bc/bw/bs = border, br = radius, rot = rotation,
+   lh = line height, ta = text align, fit/px/py = image fit and crop, sh = first shadow, shx = extra shadows (up to 6). */
+const RP2 = ['rot', 'color', 'fill', 'bc', 'bw', 'bs', 'br', 'lh', 'ta', 'fit', 'px', 'py', 'sh', 'shx'];
+const RPALL = RP.concat(RP2);
+const BS_OK = ['solid', 'dashed', 'dotted', 'double', 'none'], TA_OK = ['left', 'center', 'right', 'justify'], FIT_OK = ['cover', 'contain', 'fill', 'none', 'scale-down'];
+/* a colour is only kept when it is plain colour syntax: no url(), no semicolons, no var(), no expressions */
+const okColor = c => typeof c === 'string' && c.length <= 64 && (c === '' || /^#[0-9a-f]{3,8}$/i.test(c) || /^(rgb|hsl)a?\(\s*[\d.]+%?(\s*[, ]\s*[\d.]+%?){2}(\s*[,\/]\s*[\d.]+%?)?\s*\)$/i.test(c) || /^[a-z]{3,24}$/i.test(c));
+A.okColor = okColor;
+const fin = v => typeof v === 'number' && isFinite(v);
+const cleanSh = e => (e && typeof e === 'object' && fin(e.x) && fin(e.y) && fin(e.b) && e.b >= 0 && okColor(e.c) && e.c !== '') ? {x:e.x, y:e.y, b:e.b, c:e.c} : null;
+const cleanShx = a => Array.isArray(a) ? a.map(cleanSh).filter(Boolean).slice(0, 6) : [];
+A.cleanShx = cleanShx;
+const cl = v => (v && typeof v === 'object') ? JSON.parse(JSON.stringify(v)) : v;
+const eq = (a, b) => (a && typeof a === 'object') || (b && typeof b === 'object') ? JSON.stringify(a) === JSON.stringify(b) : a === b;
 const PRESETS = {desktop:{label:'Desktop', w:null, h:null}, laptop:{label:'Laptop', w:1366, h:768}, tablet:{label:'Tablet', w:768, h:1024}, mobile:{label:'Mobile', w:390, h:844}, custom:{label:'Custom'}};
 const DEF_BP = {tablet:1024, mobile:640};
 const R = A.resp = {ctx:'base', preset:'desktop', zoomMode:'fit'};
 let proj = null;   /* Map id -> {P:{prop:effective}, B:{prop:base}} while a breakpoint is projected */
 let baseAb = null;
 /* untrusted project data: keep only known responsive keys with plain finite numbers (strings would reach CSS output and the inspector) */
-const RS_KEYS = {x:1, y:1, w:1, h:1, fs:1, pad:1, opacity:1, hid:1};
+const RS_KEYS = {x:1, y:1, w:1, h:1, fs:1, pad:1, opacity:1, hid:1, rot:1, color:1, fill:1, bc:1, bw:1, bs:1, br:1, lh:1, ta:1, fit:1, px:1, py:1, sh:1, shx:1};
+const RS_COLOR = {color:1, fill:1, bc:1}, RS_NUM = {rot:1, bw:1, br:1, lh:1, px:1, py:1};
 A.cleanRs = function(rs){
   if(!rs || typeof rs !== 'object' || Array.isArray(rs)) return undefined; const out = {};
   ['tablet', 'mobile'].forEach(bp => { const r = rs[bp]; if(!r || typeof r !== 'object') return; const c = {};
-    Object.keys(RS_KEYS).forEach(k => { const v = r[k]; if(v === undefined) return; if(k === 'hid'){ if(typeof v === 'boolean') c.hid = v; } else if(typeof v === 'number' && isFinite(v)) c[k] = v; });
+    Object.keys(RS_KEYS).forEach(k => { const v = r[k]; if(v === undefined) return; if(k === 'hid'){ if(typeof v === 'boolean') c.hid = v; }
+      else if(RS_COLOR[k]){ if(okColor(v)) c[k] = v; }
+      else if(k === 'bs'){ if(BS_OK.includes(v)) c.bs = v; } else if(k === 'ta'){ if(TA_OK.includes(v)) c.ta = v; } else if(k === 'fit'){ if(FIT_OK.includes(v)) c.fit = v; }
+      else if(k === 'sh'){ const e = cleanSh(v); if(e) c.sh = e; } else if(k === 'shx'){ if(Array.isArray(v)) c.shx = cleanShx(v); }
+      else if(typeof v === 'number' && isFinite(v) && (!RS_NUM[k] || (k !== 'bw' && k !== 'br' || v >= 0))) c[k] = v; });
     if(Object.keys(c).length) out[bp] = c; });
   return Object.keys(out).length ? out : undefined;
 };
 const normState0 = A.normalizeState;
 A.normalizeState = function(p){
   const st = normState0.apply(this, arguments);
-  A.walk(st.root, n => { if(n.rs !== undefined){ const c = A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; } });
+  A.walk(st.root, n => { if(n.rs !== undefined){ const c = A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; }
+    if(n.shx !== undefined){ const x = cleanShx(n.shx); if(x.length) n.shx = x; else delete n.shx; } });
   if(st.vp && typeof st.vp === 'object'){ const v = st.vp, ok = k => typeof v[k] === 'number' && isFinite(v[k]) && v[k] >= 1 && v[k] <= 20000; if(!['desktop', 'laptop', 'tablet', 'mobile', 'custom'].includes(v.preset)) v.preset = 'desktop'; ['w', 'h', 'dw', 'dh'].forEach(k => { if(!ok(k)) delete v[k]; }); } else if(st.vp !== undefined) delete st.vp;
   if(st.bps !== undefined){ const b = st.bps; if(!b || typeof b !== 'object' || !(isFinite(+b.tablet) && isFinite(+b.mobile))) delete st.bps; }
   return st;
@@ -2384,18 +2455,18 @@ const bps = () => { const b = (A.state && A.state.bps) || {}; const t = +b.table
 R.bps = bps;
 const chain = ctx => ctx === 'mobile' ? ['tablet', 'mobile'] : ctx === 'tablet' ? ['tablet'] : [];
 const leaves = (nodes, fn) => nodes.forEach(n => { if(n.children) leaves(n.children, fn); else { fn(n); if(n.kids) leaves(n.kids, fn); } });
-const hasProp = (n, p) => p !== 'fs' && p !== 'pad' || (p === 'fs' ? n.fs !== undefined : (n.pad !== undefined));
+const hasProp = (n, p) => p === 'shx' || n[p] !== undefined;
 const ctxFor = w => { const b = bps(); return w <= b.mobile ? 'mobile' : w <= b.tablet ? 'tablet' : 'base'; };
 R.ctxForWidth = ctxFor;
 
-function eff(n, ctx, p){ let v = n[p]; if(p === 'hid') v = !!n.hid; chain(ctx).forEach(l => { const o = n.rs && n.rs[l]; if(o && o[p] !== undefined) v = o[p]; }); return v; }
+function eff(n, ctx, p){ let v = n[p]; if(p === 'hid') v = !!n.hid; if(p === 'shx' && v === undefined) v = []; chain(ctx).forEach(l => { const o = n.rs && n.rs[l]; if(o && o[p] !== undefined) v = o[p]; }); return v; }
 /* Put effective values for ctx into the live nodes (state must be canonical when called). */
 function project(ctx){
   proj = new Map(); R.ctx = ctx;
   const ab = A.state.artboard; baseAb = {w:ab.w, h:ab.h};
   leaves(A.state.root, n => {
     const P = {}, B = {};
-    RP.concat('hid').forEach(p => { if(p !== 'hid' && !hasProp(n, p)) return; B[p] = p === 'hid' ? !!n.hid : n[p]; P[p] = eff(n, ctx, p); n[p] = P[p]; });
+    RPALL.concat('hid').forEach(p => { if(p !== 'hid' && !hasProp(n, p)) return; B[p] = p === 'hid' ? !!n.hid : (p === 'shx' ? cl(n.shx || []) : cl(n[p])); P[p] = cl(eff(n, ctx, p)); n[p] = cl(P[p]); });
     proj.set(n.id, {P, B});
   });
   const vp = A.state.vp || {}; if(vp.w) ab.w = vp.w; if(vp.h) ab.h = vp.h;
@@ -2406,15 +2477,17 @@ function settle(st){
   const ctx = R.ctx;
   leaves(st.root, n => {
     const e = proj.get(n.id); if(!e) return;
-    RP.concat('hid').forEach(p => {
+    RPALL.concat('hid').forEach(p => {
       if(!(p in e.B)) return;
-      let cur = n[p]; if(p === 'hid') cur = !!cur;
-      if(cur !== e.P[p] && !(typeof cur === 'number' && isNaN(cur))){
+      let cur = n[p]; if(p === 'hid') cur = !!cur; if(p === 'shx' && cur === undefined) cur = [];
+      if(!eq(cur, e.P[p]) && !(typeof cur === 'number' && isNaN(cur))){
         n.rs = n.rs || {}; n.rs[ctx] = n.rs[ctx] || {};
         const lower = chain(ctx).slice(0, -1); let inh = e.B[p]; lower.forEach(l => { const o = n.rs && n.rs[l]; if(o && o[p] !== undefined) inh = o[p]; });
-        if(cur === inh) delete n.rs[ctx][p]; else n.rs[ctx][p] = cur;
+        if(eq(cur, inh)) delete n.rs[ctx][p]; else n.rs[ctx][p] = cl(cur);
       }
-      if(p === 'hid'){ if(e.B.hid) n.hid = true; else delete n.hid; } else n[p] = e.B[p];
+      if(p === 'hid'){ if(e.B.hid) n.hid = true; else delete n.hid; }
+      else if(p === 'shx'){ if(e.B.shx && e.B.shx.length) n.shx = cl(e.B.shx); else delete n.shx; }
+      else n[p] = cl(e.B[p]);
     });
     if(n.rs){ Object.keys(n.rs).forEach(k => { if(!Object.keys(n.rs[k]).length) delete n.rs[k]; }); if(!Object.keys(n.rs).length) delete n.rs; }
   });
@@ -2434,7 +2507,15 @@ function resync(){
 const origCommit = A.commit;
 A.commit = function(){ if(proj){ resync(); } return origCommit.apply(this, arguments); };
 const origLoad = A.loadSnap;
-A.loadSnap = function(){ proj = null; R.ctx = 'base'; origLoad.apply(this, arguments); if(R.want && R.want !== 'base'){ project(R.want); A.refresh(true); } updateBar(); };
+A.loadSnap = function(){
+  /* Undo/redo restores the DESIGN, not the viewport: the viewport the user is looking at stays (an old snapshot carries the viewport it was taken in) */
+  const keep = A.state && A.state.vp ? cl(A.state.vp) : undefined, cur = R.want || 'base';
+  proj = null; R.ctx = 'base'; origLoad.apply(this, arguments);
+  if(keep) A.state.vp = keep; else delete A.state.vp;
+  if(cur === 'base' && keep && keep.w && keep.dw && keep.w !== keep.dw){ A.state.artboard.w = keep.w; A.state.artboard.h = keep.h; }
+  if(cur !== 'base'){ R.want = cur; project(cur); A.refresh(true); } else { R.want = 'base'; }
+  updateBar();
+};
 R.reset = function(){ proj = null; R.ctx = 'base'; R.want = 'base'; R.preset = (A.state && A.state.vp && A.state.vp.preset) || 'desktop'; R.want = 'base'; };
 /* canonical (base + overrides) copy of the state, for export, JSON and code generation */
 /* Laptop / Custom (above the tablet breakpoint) only change the preview area: output always uses the design artboard size (vp.dw x vp.dh). */
@@ -2449,6 +2530,23 @@ A.exportParts = function(){
   return parts;
 };
 /* ---- @media generation ---- */
+/* Step 2 properties: the CSS for a breakpoint is the difference between the element's generated CSS at that breakpoint and at the one above it
+   (base for tablet, tablet for mobile), limited to the properties Step 2 adds. A property that disappears gets its CSS default. */
+const origProps = A.cssProps;
+A.cssProps = function(n, par){ const p = origProps.apply(this, arguments); if(n.hid){ if(!A.__exporting) p.opacity = 0.18; else p.display = 'none'; } return p; };
+const NEWCSS = ['transform', 'color', 'background', 'border', 'border-radius', 'line-height', 'text-align', 'object-fit', 'object-position', 'box-shadow'];
+const CSS_OFF = {'transform':'none', 'border-radius':'0', 'box-shadow':'none', 'background':'none'};
+function nodeAt(n, ctx){
+  const c = Object.assign({}, n); c.hid = false; c.sh = cl(n.sh);
+  chain(ctx).forEach(l => { const o = n.rs && n.rs[l]; if(o) RP2.forEach(k => { if(o[k] !== undefined) c[k] = cl(o[k]); }); });
+  if(c.shx !== undefined) c.shx = cl(c.shx); return c;
+}
+function newPropCSS(n, bp, par){
+  const up = bp === 'mobile' ? 'tablet' : 'base';
+  const cur = origProps.call(A, nodeAt(n, bp), par), prev = origProps.call(A, up === 'base' ? nodeAt(n, 'base') : nodeAt(n, 'tablet'), par), out = {};
+  NEWCSS.forEach(k => { if(cur[k] !== prev[k]) out[k] = cur[k] !== undefined ? cur[k] : (CSS_OFF[k] || prev[k] && 'revert'); });
+  return out;
+}
 const MAP = {x:'left', y:'top', w:'width', h:'height', fs:'font-size', pad:'padding', opacity:'opacity'};
 function mediaCSS(st){
   const b = bps(); const out = []; const perBp = {};
@@ -2456,8 +2554,10 @@ function mediaCSS(st){
     const rules = [];
     const walk = (nodes, path) => nodes.forEach(n => {
       if(n.children){ walk(n.children, path.concat(n)); return; }
-      const o = n.rs && n.rs[bp]; if(o){
+      const o = n.rs && n.rs[bp]; const o2 = n.rs && (n.rs.tablet || n.rs.mobile) && RP2.some(k => (n.rs.tablet && n.rs.tablet[k] !== undefined) || (n.rs.mobile && n.rs.mobile[k] !== undefined));
+      if(o){
         const par = A.parentBox(path); const og = A.originOf(par); const p = {};
+        if(o2) Object.assign(p, newPropCSS(n, bp, par));
         if(o.x !== undefined) p.left = A.round(o.x - og.x) + 'px'; if(o.y !== undefined) p.top = A.round(o.y - og.y) + 'px';
         if(o.w !== undefined) p.width = A.round(o.w) + 'px'; if(o.h !== undefined) p.height = A.round(o.h) + 'px';
         if(o.fs !== undefined && A.TYPES[n.type].textual) p['font-size'] = o.fs + 'px';
@@ -2488,8 +2588,7 @@ function mediaCSS(st){
 }
 R.mediaCSS = mediaCSS;
 /* base hide: emit display:none for nodes hidden on desktop (n.hid) */
-const origProps = A.cssProps;
-A.cssProps = function(n, par){ const p = origProps.apply(this, arguments); if(n.hid){ if(!A.__exporting) p.opacity = 0.18; else p.display = 'none'; } return p; };
+
 
 /* ---- viewport control ---- */
 R.setViewport = function(preset, w, h){
@@ -2565,7 +2664,18 @@ R.setHide = function(id, level, on){
 
 /* ---- inspector strip ---- */
 R.hideState = n => { const e = proj && proj.get(n.id); const rs = n.rs || {}; return {base: e ? !!e.B.hid : !!n.hid, tablet: !!(rs.tablet && rs.tablet.hid), mobile: !!(rs.mobile && rs.mobile.hid)}; };
-const LBL = {x:'X', y:'Y', w:'Width', h:'Height', fs:'Font size', pad:'Padding', opacity:'Opacity', hid:'Hidden'};
+const LBL = {x:'X', y:'Y', w:'Width', h:'Height', fs:'Font size', pad:'Padding', opacity:'Opacity', hid:'Hidden', rot:'Rotation', color:'Text color', fill:'Background', bc:'Border color', bw:'Border width', bs:'Border style', br:'Radius', lh:'Line height', ta:'Text align', fit:'Image fit', px:'Crop X', py:'Crop Y', sh:'Shadow', shx:'More shadows'};
+const showV = v => Array.isArray(v) ? v.length + ' extra' : (v && typeof v === 'object') ? [v.x, v.y, v.b, v.c].join(' ') : (v === '' ? 'none' : String(v));
+/* inspector control(s) of each property, so the controls with an override at the active size can be marked */
+const FKEYS = {x:['x'], y:['y'], w:['w'], h:['h'], fs:['fs'], pad:['pad', 'padf'], opacity:['opacity'], rot:['rot'], color:['color'], fill:['fill'], bc:['bc'], bw:['bw'], bs:['bs'], br:['br'], lh:['lh'],
+  ta:['ta:left', 'ta:center', 'ta:right', 'ta:justify'], fit:['fit'], px:['px'], py:['py'], sh:['sh.x', 'sh.y', 'sh.b', 'sh.c']};
+function markOverrides(n){
+  const F = A.ui.INS && A.ui.INS.fields; if(!F) return; $$('.rs-ov').forEach(e => e.classList.remove('rs-ov'));
+  const sec = $('#sec-shadows2'); if(sec) sec.classList.remove('rs-ov');
+  if(!n || R.ctx === 'base') return; const o = n.rs && n.rs[R.ctx]; if(!o) return;
+  Object.keys(o).forEach(k => { if(k === 'shx'){ if(sec) sec.classList.add('rs-ov'); return; }
+    (FKEYS[k] || []).forEach(key => { const f = F[key]; if(f && f.el) { const w = f.el.closest('.fld, .slider, .tgl, .color-fld') || f.el; w.classList.add('rs-ov'); } }); });
+}
 function renderStrip(){
   const host = $('#inspector'); if(!host) return; const old = $('#resp-strip'); if(old) old.remove();
   const ids = A.sel; const ctxL = {base:'Base (desktop)', tablet:'Tablet', mobile:'Mobile'}[R.ctx];
@@ -2577,12 +2687,12 @@ function renderStrip(){
     const n = f.node, hs = R.hideState(n);
     h += '<div class="rs-row"><span>Hide on</span>' + ['base', 'tablet', 'mobile'].map(k => `<button class="rs-hide" data-lv="${k}" aria-pressed="${hs[k]}">${k === 'base' ? 'Desktop' : k[0].toUpperCase() + k.slice(1)}</button>`).join('') + '</div>';
     const ov = R.overridesOf(n);
-    if(ov.length){ h += '<div class="rs-ov">' + ov.map(o => `<button class="rs-chip" data-bp="${A.escAttr(o.bp)}" data-p="${A.escAttr(o.prop)}" aria-label="Reset ${A.escAttr(o.bp)} ${A.escAttr(LBL[o.prop] || o.prop)} to inherited value" data-tip="Reset to inherited value">${A.esc(o.bp)} · ${A.esc(LBL[o.prop] || o.prop)}: ${A.esc(String(o.value))} ✕</button>`).join('') + '<button class="rs-chip all" data-all="1">Reset all overrides</button></div>'; }
+    if(ov.length){ h += '<div class="rs-ov">' + ov.map(o => `<button class="rs-chip" data-bp="${A.escAttr(o.bp)}" data-p="${A.escAttr(o.prop)}" aria-label="Reset ${A.escAttr(o.bp)} ${A.escAttr(LBL[o.prop] || o.prop)} to inherited value" data-tip="Reset to inherited value">${A.esc(o.bp)} · ${A.esc(LBL[o.prop] || o.prop)}: ${A.esc(showV(o.value))} ✕</button>`).join('') + '<button class="rs-chip all" data-all="1">Reset all overrides</button></div>'; }
     else h += '<div class="rs-note">No breakpoint overrides on this element.</div>';
-    d.innerHTML = h; host.prepend(d);
+    d.innerHTML = h; host.prepend(d); markOverrides(n);
     $$('.rs-hide', d).forEach(b => b.onclick = () => R.setHide(n.id, b.dataset.lv, b.getAttribute('aria-pressed') !== 'true'));
     $$('.rs-chip', d).forEach(b => b.onclick = () => { if(b.dataset.all){ ['tablet', 'mobile'].forEach(bp => R.resetOverride(n.id, bp)); } else R.resetOverride(n.id, b.dataset.bp, b.dataset.p); });
-  } else { d.innerHTML = h; host.prepend(d); }
+  } else { d.innerHTML = h; host.prepend(d); markOverrides(null); }
 }
 R.renderStrip = renderStrip;
 (function(){ const o = A.ui.renderInspector; A.ui.renderInspector = function(){ const r = o.apply(this, arguments); try{ renderStrip(); }catch(e){} return r; }; })();

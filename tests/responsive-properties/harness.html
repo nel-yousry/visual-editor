@@ -1,0 +1,115 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="/index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Phase 7 step 2: per-viewport (tablet / mobile) overrides for 14 more properties. Runs the REAL editor in Chrome:
+// edits go through the same live-node + A.commit() path the inspector uses, exports are rendered in real iframes at 1440 / 800 / 400 px.
+const PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const R=[]; const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});
+const J=JSON.stringify, sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const ang=t=>{const m=/matrix\(([^)]+)\)/.exec(t);if(!m)return 0;const v=m[1].split(',').map(parseFloat);return Math.round(Math.atan2(v[1],v[0])*180/Math.PI)};
+const nsh=s=>s==='none'?0:s.split(/,(?![^(]*\))/).length;
+// case: type, prop, base value, tablet value, mobile value, computed style probe -> expected strings per ctx
+const SH0={x:0,y:0,b:0,c:'rgba(0,0,0,0.35)'};
+const CASES=[
+ {type:'rect',prop:'fill',base:'#7b8bff',t:'#ff0000',m:'#00ff00',cs:c=>c.backgroundColor,exp:['rgb(123, 139, 255)','rgb(255, 0, 0)','rgb(0, 255, 0)']},
+ {type:'text',prop:'color',base:'#111111',t:'#ff0000',m:'#0000ff',cs:c=>c.color,exp:['rgb(17, 17, 17)','rgb(255, 0, 0)','rgb(0, 0, 255)']},
+ {type:'button',prop:'color',base:'#ffffff',t:'#ff0000',m:'#0000ff',cs:c=>c.color,exp:['rgb(255, 255, 255)','rgb(255, 0, 0)','rgb(0, 0, 255)']},
+ {type:'button',prop:'fill',base:'#111111',t:'#ff8800',m:'',cs:c=>c.backgroundColor,exp:['rgb(17, 17, 17)','rgb(255, 136, 0)','rgba(0, 0, 0, 0)']},
+ {type:'rect',prop:'bc',init:{bw:4},base:'#000000',t:'#ff0000',m:'#00ff00',cs:c=>c.borderTopColor,exp:['rgb(0, 0, 0)','rgb(255, 0, 0)','rgb(0, 255, 0)']},
+ {type:'rect',prop:'bw',init:{bc:'#ff0000',bw:2},base:2,t:6,m:10,cs:c=>c.borderTopWidth,exp:['2px','6px','10px']},
+ {type:'rect',prop:'bw',init:{bc:'#ff0000',bw:0},base:0,t:5,m:0,cs:c=>c.borderTopWidth,exp:['0px','5px','0px'],name:'bw 0 -> 5 -> 0'},
+ {type:'rect',prop:'bs',init:{bw:3,bc:'#ff0000'},base:'solid',t:'dashed',m:'dotted',cs:c=>c.borderTopStyle,exp:['solid','dashed','dotted']},
+ {type:'rect',prop:'br',base:0,t:20,m:40,cs:c=>c.borderTopLeftRadius,exp:['0px','20px','40px']},
+ {type:'rect',prop:'rot',base:0,t:15,m:30,cs:c=>ang(c.transform),exp:[0,15,30]},
+ {type:'text',prop:'lh',base:1.4,t:2,m:3,cs:c=>c.lineHeight,exp:['22.4px','32px','48px']},
+ {type:'text',prop:'ta',base:'left',t:'center',m:'right',cs:c=>c.textAlign,exp:['left','center','right']},
+ {type:'image',prop:'fit',base:'cover',t:'contain',m:'fill',cs:c=>c.objectFit,exp:['cover','contain','fill']},
+ {type:'image',prop:'px',base:50,t:20,m:80,cs:c=>c.objectPosition,exp:['50% 50%','20% 50%','80% 50%']},
+ {type:'image',prop:'py',base:50,t:10,m:90,cs:c=>c.objectPosition,exp:['50% 50%','50% 10%','50% 90%']},
+ {type:'rect',prop:'sh',base:SH0,t:{x:0,y:10,b:20,c:'#000000'},m:{x:0,y:20,b:40,c:'#ff0000'},cs:c=>c.boxShadow,exp:['none','rgb(0, 0, 0) 0px 10px 20px 0px','rgb(255, 0, 0) 0px 20px 40px 0px']},
+ {type:'rect',prop:'shx',init:{sh:{x:0,y:4,b:8,c:'#000000'}},base:undefined,t:[{x:0,y:10,b:20,c:'#ff0000'}],m:[{x:0,y:10,b:20,c:'#ff0000'},{x:2,y:2,b:2,c:'#00ff00'}],cs:c=>nsh(c.boxShadow),exp:[1,2,3]},
+ {type:'frame',prop:'br',base:12,t:0,m:30,cs:c=>c.borderTopLeftRadius,exp:['12px','0px','30px'],name:'frame br 12 -> 0 -> 30'},
+];
+function build(c){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode(c.type);n.x=100;n.y=100;if(c.type==='image')n.src=PNG;Object.assign(n,c.init||{});if(c.prop!=='shx'&&c.base!==undefined)n[c.prop]=JSON.parse(J(c.base));
+ A.state.root.push(n);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+const node=id=>W.A.find(id).node;
+const val=(id,p)=>{const v=node(id)[p];return p==='shx'?(v||[]):v};
+const edit=(id,p,v)=>{const n=node(id);if(p==='shx'){if(v.length)n.shx=JSON.parse(J(v));else delete n.shx}else n[p]=JSON.parse(J(v));W.A.commit()};
+const canon=()=>W.A.canonState();
+const cnode=(id)=>{let f=null;W.A.walk(canon().root,n=>{if(n.id===id)f=n});return f};
+const cval=(id,p)=>{const v=cnode(id)[p];return p==='shx'?(v||[]):v};
+const eqv=(a,b)=>J(a)===J(b);
+async function renderAt(html,vw,type){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
+ await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type='+type+']');const cs=fr.contentWindow.getComputedStyle(el);return {fr,cs,el}}
+let W;
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;const A=W.A;
+ for(const c of CASES){const N=(c.name||c.type+' '+c.prop);
+  let id=build(c); const baseV=c.prop==='shx'?[]:c.base;
+  // 1. tablet edit stays in tablet
+  A.resp.setViewport('tablet'); edit(id,c.prop,c.t);
+  const rsT=cnode(id).rs&&cnode(id).rs.tablet;
+  ok(N+': tablet edit saved only as tablet override',rsT&&eqv(rsT[c.prop],c.t)&&!(cnode(id).rs.mobile),J(cnode(id).rs));
+  ok(N+': base value untouched after tablet edit',eqv(cval(id,c.prop),baseV),J(cval(id,c.prop)));
+  // 2. mobile inherits tablet, desktop unchanged
+  A.resp.setViewport('mobile'); ok(N+': mobile inherits tablet value',eqv(val(id,c.prop),c.t),J(val(id,c.prop)));
+  A.resp.setViewport('desktop'); ok(N+': desktop shows base value',eqv(val(id,c.prop),baseV),J(val(id,c.prop)));
+  // 3. mobile edit independent
+  A.resp.setViewport('mobile'); edit(id,c.prop,c.m);
+  ok(N+': mobile override is separate from tablet',eqv(cnode(id).rs.tablet[c.prop],c.t)&&eqv(cnode(id).rs.mobile[c.prop],c.m)||(c.m===c.base&&false),J(cnode(id).rs));
+  A.resp.setViewport('tablet'); ok(N+': tablet unaffected by mobile edit',eqv(val(id,c.prop),c.t),J(val(id,c.prop)));
+  A.resp.setViewport('desktop'); ok(N+': desktop unaffected by mobile edit',eqv(val(id,c.prop),baseV),J(val(id,c.prop)));
+  // 4. export renders each size correctly
+  const html=A.standaloneHTML(); const sizes=[[1440,0],[800,1],[400,2]];
+  for(const [vw,i] of sizes){const r=await renderAt(html,vw,c.type);const got=c.cs(r.cs);ok(N+': exported CSS at '+vw+'px',eqv(got,c.exp[i]),'got '+J(got)+' want '+J(c.exp[i]));r.fr.remove()}
+  // 5. save -> load keeps overrides
+  const saved=JSON.parse(J(canon())); A.state=A.normalizeState(saved); A.histReset(); A.resp.onLoad(); A.refresh(true);
+  ok(N+': save/load keeps overrides',eqv(cnode(id).rs.tablet[c.prop],c.t)&&eqv(cnode(id).rs.mobile[c.prop],c.m),J(cnode(id).rs));
+  A.resp.setViewport('tablet'); ok(N+': loaded project shows tablet value at tablet',eqv(val(id,c.prop),c.t),J(val(id,c.prop)));
+  // 6. undo / redo inside tablet
+  edit(id,c.prop,c.prop==='shx'?[]:c.base===undefined?c.t:(c.prop==='fill'||c.prop==='color'||c.prop==='bc')?'#123456':c.prop==='sh'?{x:1,y:1,b:1,c:'#111111'}:(typeof c.base==='number'?c.base+7:(c.prop==='bs'?'double':c.prop==='ta'?'justify':c.prop==='fit'?'scale-down':c.base)));
+  const edited=J(val(id,c.prop)); ok(N+': extra tablet edit changes value',edited!==J(c.t),edited);
+  A.undo(); ok(N+': undo returns previous tablet value',eqv(val(id,c.prop),c.t),J(val(id,c.prop)));
+  A.redo(); ok(N+': redo re-applies',J(val(id,c.prop))===edited,J(val(id,c.prop)));
+  A.undo(); ok(N+': undo keeps mobile override intact',eqv(cnode(id).rs.mobile[c.prop],c.m),J(cnode(id).rs));
+  // 7. reset override goes back to inherited value
+  A.resp.setViewport('tablet'); A.resp.resetOverride(id,'tablet',c.prop);
+  ok(N+': reset tablet override removes it',!(cnode(id).rs&&cnode(id).rs.tablet&&cnode(id).rs.tablet[c.prop]!==undefined),J(cnode(id).rs));
+  ok(N+': after reset tablet shows base value',eqv(val(id,c.prop),baseV),J(val(id,c.prop)));
+  // 8. desktop edit does not erase a tablet override
+  A.resp.setViewport('desktop'); A.resp.setViewport('tablet'); edit(id,c.prop,c.t); A.resp.setViewport('desktop');
+  edit(id,'opacity',0.9); A.resp.setViewport('tablet'); ok(N+': unrelated desktop edit keeps tablet override',eqv(val(id,c.prop),c.t),J(val(id,c.prop)));
+ }
+ // not applicable properties are not offered: text-only fields hidden for a rect, image fields hidden for text
+ {const c={type:'rect',prop:'fill',base:'#7b8bff'};const id=build(c);A.sel=[id];A.ui.renderInspector();const S=A.ui.INS.secs;
+  ok('rect: Typography and Image sections hidden',S.type.hidden&&S.image.hidden,'type '+S.type.hidden+' image '+S.image.hidden);
+  const c2={type:'text',prop:'color',base:'#111111'};const id2=build(c2);A.sel=[id2];A.ui.renderInspector();
+  ok('text: Image section hidden, Typography shown',S.image.hidden&&!S.type.hidden,'');}
+ // dirty values from an untrusted project file are dropped
+ {const c={type:'rect',prop:'fill',base:'#7b8bff'};const id=build(c);const st=JSON.parse(J(canon()));st.root[0].rs={tablet:{fill:'url(http://x/a.png)',bc:'red;}body{display:none',bs:'groove',ta:'evil',fit:'x',br:-5,bw:'5',rot:1e999,color:'var(--x)',sh:{x:1,y:2,b:-3,c:'#000'},shx:[{x:0,y:0,b:1,c:'url(x)'},{x:1,y:1,b:2,c:'#fff'}],lh:2},mobile:{fill:'#abc'}};
+  const n=A.normalizeState(st).root[0].rs;
+  ok('untrusted rs: url() colour dropped',n.tablet.fill===undefined,J(n));
+  ok('untrusted rs: colour with injected CSS dropped',n.tablet.bc===undefined&&n.tablet.color===undefined,J(n));
+  ok('untrusted rs: bad enums, negatives, strings, infinity dropped',n.tablet.bs===undefined&&n.tablet.ta===undefined&&n.tablet.fit===undefined&&n.tablet.br===undefined&&n.tablet.bw===undefined&&n.tablet.rot===undefined,J(n));
+  ok('untrusted rs: negative blur shadow dropped, bad extra shadow filtered',n.tablet.sh===undefined&&n.tablet.shx.length===1&&n.tablet.shx[0].c==='#fff',J(n));
+  ok('untrusted rs: valid values kept',n.tablet.lh===2&&n.mobile.fill==='#abc',J(n));}
+ // real inspector: type into the real inputs at tablet size
+ {const c={type:'text',prop:'lh',base:1.4};const id=build(c);A.resp.setViewport('tablet');A.sel=[id];A.ui.renderInspector();const d=W.document;
+  const setIn=(label,v,ev)=>{const e=d.querySelector('[aria-label="'+label+'"]');e.value=v;e.dispatchEvent(new W.Event(ev||'change',{bubbles:true}))};
+  setIn('Line height',2.2);setIn('Text color value','#ff00ff');
+  A.ui.renderInspector();
+  ok('inspector: line height typed at tablet becomes tablet override only',cnode(id).rs&&cnode(id).rs.tablet&&cnode(id).rs.tablet.lh===2.2&&cnode(id).lh===1.4,J(cnode(id)));
+  ok('inspector: text colour typed at tablet becomes tablet override',cnode(id).rs.tablet.color==='#ff00ff',J(cnode(id).rs));
+  const lhw=d.querySelector('[aria-label="Line height"]').closest('.fld');
+  ok('inspector: overridden control is marked',lhw.classList.contains('rs-ov'),lhw.className);
+  const baseW=d.querySelector('[aria-label="Font size"]').closest('.fld');ok('inspector: non-overridden control is not marked',!baseW.classList.contains('rs-ov'),baseW.className);
+  ok('inspector: override chip shows value',!!d.querySelector('.rs-chip[data-p="lh"]'),d.querySelector('#resp-strip')&&d.querySelector('#resp-strip').innerText);
+  A.resp.setViewport('desktop');A.sel=[id];A.ui.renderInspector();
+  ok('inspector: marks cleared on desktop',!d.querySelector('.rs-ov'),'');}
+ // export -> import round trip of the new properties through the code-mode parser
+ {const c={type:'rect',prop:'fill',base:'#7b8bff'};const id=build(c);A.resp.setViewport('tablet');const n=node(id);n.fill='#ff0000';n.br=18;n.bc='#00ff00';n.bw=3;n.bs='dashed';n.rot=10;n.sh={x:0,y:5,b:9,c:'#000000'};n.shx=[{x:1,y:2,b:3,c:'#111111'}];A.commit();
+  A.resp.setViewport('desktop');const p=A.exportParts();const res=await A.code.parse(p.html,p.css);
+  let imp=null;A.walk(res.root,x=>{if(x.id===id)imp=x});const t=imp&&imp.rs&&imp.rs.tablet;
+  ok('import: tablet fill, radius, border colour/width/style, rotation round-trip',t&&t.fill==='#ff0000'&&t.br===18&&t.bc==='#00ff00'&&t.bw===3&&t.bs==='dashed'&&t.rot===10,J(t));
+  ok('import: tablet shadows round-trip (first + extra)',t&&t.sh&&t.sh.y===5&&t.shx&&t.shx.length===1&&t.shx[0].x===1,J(t));}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
