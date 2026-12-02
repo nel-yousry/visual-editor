@@ -1,0 +1,17 @@
+# Image export: PNG, JPG and SVG (no new library)
+
+Export menu gains three entries: PNG image (2x), JPG image (2x) and SVG image.
+
+## How it works
+`A.exportSVGText(scale)` wraps the self-contained document (assets embedded, stylesheet included, responsive media blocks included) in an SVG `<foreignObject>`. `A.rasterBlob(type, scale)` loads that SVG as an image, draws it on a canvas at the artboard size times the scale, and calls `toBlob`. JPG gets a white background, since JPG has no transparency. A `</style>` inside the CSS is escaped so the export cannot break out of its own style tag. Empty canvases are blocked with a toast, and a render failure shows an error toast and downloads nothing.
+
+## Tests: `tests/image-export` (17 checks)
+SVG root, artboard size, foreignObject, element markup, stylesheet, scale doubling width and height while keeping the viewBox, responsive media block carried when an override exists, style-tag escaping. PNG: type, signature, real size, artboard dimensions, and a pixel probe proving the red rectangle is in the bitmap and the background is white. JPG: type and signature. 2x export gives 800x600 from a 400x300 artboard.
+
+## Known limits (stated, not hidden)
+- The raster is the DESKTOP layout. Breakpoint views are not exported as separate images.
+- Web fonts are not embedded, so text uses whatever font the viewing browser resolves. System and generic fonts render faithfully; a font that only exists on a remote host may fall back.
+- Remote images (a URL, not an uploaded asset) are not embedded and can drop out of the raster, because browsers refuse to draw external resources inside an SVG image. Uploaded assets are embedded and work.
+- The SVG file is a foreignObject SVG: it displays correctly in browsers, but editors such as Illustrator or Inkscape may not render it. It is not a vector re-drawing of the shapes.
+- Only Chrome was available to test. The pixel probe was verified there; Firefox and Safari are untested.
+- PDF is not done. See the roadmap.

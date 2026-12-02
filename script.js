@@ -2865,6 +2865,50 @@ A.resetWorkspace = async function(){
 /* ---------- export / import ---------- */
 function exportHTML(){ if(!A.state.root.length){ ui.toast('The canvas is empty. Add something first.'); return; } A.download(A.slug() + '.html', A.standaloneHTML(), 'text/html'); ui.toast('Exported ' + A.slug() + '.html'); }
 function exportCSS(){ A.download('styles.css', A.exportParts().css, 'text/css'); ui.toast('Exported styles.css'); }
+/* ---------- image export (no libraries) ----------
+   The self-contained document is wrapped in an SVG <foreignObject>, which the browser can rasterise straight onto a
+   canvas. Assets are embedded first, so nothing external is needed and the canvas is never tainted. */
+A.exportSVGText = function(scale){
+  const p = A.exportParts(); const ab = A.state.artboard; const k = scale || 1;
+  const w = Math.round(ab.w * k), h = Math.round(ab.h * k);
+  const body = A.embedAssets(p.html);
+  const css = p.css.replace(/<\/style/gi, '<\\/style');
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + ab.w + ' ' + ab.h + '">'
+    + '<foreignObject x="0" y="0" width="100%" height="100%">'
+    + '<div xmlns="http://www.w3.org/1999/xhtml" style="width:' + ab.w + 'px;height:' + ab.h + 'px">'
+    + '<style>' + css + '</style>' + body + '</div></foreignObject></svg>';
+};
+A.rasterBlob = function(type, scale){
+  const ab = A.state.artboard; const k = scale || 1;
+  const svg = A.exportSVGText(1);
+  const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(ab.w * k)); c.height = Math.max(1, Math.round(ab.h * k));
+      const x = c.getContext('2d');
+      if(type === 'image/jpeg'){ x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height); }
+      x.drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(b => b ? res(b) : rej(new Error('The browser could not produce the image')), type, type === 'image/jpeg' ? 0.92 : undefined);
+    };
+    img.onerror = () => rej(new Error('The browser could not render the export'));
+    img.src = url;
+  });
+};
+async function exportImage(type, ext, label){
+  if(!A.state.root.length){ ui.toast('The canvas is empty. Add something first.'); return; }
+  try{
+    const blob = await A.rasterBlob(type, 2);
+    A.download(A.slug() + '.' + ext, blob, type);
+    ui.toast('Exported ' + A.slug() + '.' + ext + ' (' + label + ', 2x)');
+  }catch(e){ ui.toast('Could not export ' + label + ': ' + (e.message || 'unknown error') + '. Nothing was downloaded.', true); }
+}
+function exportSVG(){
+  if(!A.state.root.length){ ui.toast('The canvas is empty. Add something first.'); return; }
+  A.download(A.slug() + '.svg', A.exportSVGText(1), 'image/svg+xml');
+  ui.toast('Exported ' + A.slug() + '.svg');
+}
 function exportJSON(){
   const data = {format:'atelier-project', version:1, project:A.canonState(), assets:A.assets};
   A.download(A.slug() + '.json', JSON.stringify(data), 'application/json'); ui.toast('Project JSON exported');
@@ -2930,6 +2974,9 @@ $('#btn-export').onclick = e => ui.menu([
   {header:'Export'},
   {label:'Complete HTML (self-contained)', icon:'file', run:exportHTML},
   {label:'CSS file', icon:'code', run:exportCSS},
+  {label:'PNG image (2x)', icon:'image', run:() => exportImage('image/png', 'png', 'PNG')},
+  {label:'JPG image (2x)', icon:'image', run:() => exportImage('image/jpeg', 'jpg', 'JPG')},
+  {label:'SVG image', icon:'image', run:exportSVG},
   {label:'Project JSON', icon:'download', run:exportJSON},
   {label:'Assets (.zip)', icon:'assets', run:exportAssets},
   {label:'Site bundle (.zip)', icon:'download', run:exportBundle},

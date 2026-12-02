@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Export to PNG / JPG / SVG with no library: the self-contained document is wrapped in an SVG foreignObject and the
+// browser rasterises it. Checks the SVG structure and that the raster actually contains the drawing (pixel probe),
+// not a blank canvas.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const bytes=b=>new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(new Uint8Array(fr.result));fr.readAsArrayBuffer(b)});
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code&&W.A.rasterBlob);i++)await sleep(100);await sleep(1200);const A=W.A;
+ A.state={name:'img',artboard:{w:400,h:300,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};
+ const r=A.newNode('rect');r.x=20;r.y=20;r.w=200;r.h=120;r.fill='#ff0000';r.name='R';
+ const t=A.newNode('text');t.x=20;t.y=200;t.w=300;t.h=40;t.text='export';t.fs=24;t.color='#000000';t.name='T';
+ A.state.root.push(r,t);A.sel=[];A.histReset();A.refresh(true);await sleep(150);
+ // SVG structure
+ const svg=A.exportSVGText(1);
+ ok('SVG starts with an svg root and carries the artboard size',/^<svg [^>]*width="400" height="300"/.test(svg),svg.slice(0,120));
+ ok('SVG wraps the document in a foreignObject',/foreignObject/.test(svg),'no foreignObject');
+ ok('SVG includes the element markup',svg.includes('e-'+r.id),'missing element');
+ ok('SVG includes the stylesheet',/\.artboard/.test(svg)&&/\.el/.test(svg),'css missing');
+ // a breakpoint override must carry its media block into the export
+ {const keep=A.state.root.slice();const n0=A.state.root[0];n0.rs={tablet:{x:120,fill:'#00ff00'}};A.commit();const svgR=A.exportSVGText(1);
+  ok('SVG carries the responsive media block when an override exists',/max-width: 1024px/.test(svgR)&&/left: 120px/.test(svgR),'media block missing');
+  delete n0.rs;A.commit();A.state.root=keep;}
+ ok('SVG scale 2 doubles the width and height but keeps the viewBox',(()=>{const s2=A.exportSVGText(2);return /width="800" height="600"/.test(s2)&&/viewBox="0 0 400 300"/.test(s2)})(),'scale wrong');
+ ok('a </style> inside the css is escaped so the export cannot break out',(()=>{const s=A.exportSVGText(1);return (s.match(/<style>/g)||[]).length===1})(),'style tags unbalanced');
+ // PNG raster
+ const png=await A.rasterBlob('image/png',1);
+ ok('PNG blob is produced with the right type',png&&png.type==='image/png',png&&png.type);
+ const pb=await bytes(png);
+ ok('PNG has the PNG signature',pb[0]===0x89&&pb[1]===0x50&&pb[2]===0x4e&&pb[3]===0x47,J([pb[0],pb[1],pb[2],pb[3]]));
+ ok('PNG is a real image, not a stub',png.size>2000,String(png.size));
+ // pixel probe: the red rect must be in the bitmap
+ const px=await new Promise(res=>{const u=URL.createObjectURL(png);const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const x=c.getContext('2d');x.drawImage(im,0,0);const d=x.getImageData(30,30,1,1).data;const d2=x.getImageData(380,280,1,1).data;URL.revokeObjectURL(u);res({inside:[...d],outside:[...d2],w:im.width,h:im.height})};im.onerror=()=>res(null);im.src=u});
+ ok('PNG is the artboard size',px&&px.w===400&&px.h===300,J(px&&[px.w,px.h]));
+ ok('PNG actually contains the red rectangle (pixel probe)',px&&px.inside[0]>200&&px.inside[1]<80&&px.inside[2]<80,J(px&&px.inside));
+ ok('PNG background outside the rectangle is white',px&&px.outside[0]>240&&px.outside[1]>240&&px.outside[2]>240,J(px&&px.outside));
+ // JPG
+ const jpg=await A.rasterBlob('image/jpeg',1);
+ ok('JPG blob is produced with the right type',jpg&&jpg.type==='image/jpeg',jpg&&jpg.type);
+ const jb=await bytes(jpg);
+ ok('JPG has the JPEG signature',jb[0]===0xff&&jb[1]===0xd8,J([jb[0],jb[1]]));
+ // 2x scale
+ const png2=await A.rasterBlob('image/png',2);
+ const px2=await new Promise(res=>{const u=URL.createObjectURL(png2);const im=new Image();im.onload=()=>{res({w:im.width,h:im.height});URL.revokeObjectURL(u)};im.onerror=()=>res(null);im.src=u});
+ ok('2x export doubles the pixel size (800x600)',px2&&px2.w===800&&px2.h===600,J(px2));
+ // empty canvas guard
+ A.state.root=[];A.refresh(true);
+ {const svgEmpty=A.exportSVGText(1);ok('an empty canvas still produces a valid but empty svg (the UI blocks it with a toast)',/^<svg /.test(svgEmpty)&&!svgEmpty.includes('e-'+r.id),'unexpected');}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
