@@ -1,0 +1,71 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Phase 1 gap: save/load, autosave, recovery and multi-tab conflict. Drives the real storage layer (IndexedDB
+// 'pinaxel-projects', localStorage recovery slots). The multi-tab check loads a SECOND copy of the app in another
+// iframe (same origin = shared storage, like two real tabs): tab B saves first, tab A's save must conflict WITHOUT
+// overwriting B's data.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function rawRead(pid){return new Promise((res,rej)=>{const rq=indexedDB.open('pinaxel-projects',1);rq.onsuccess=()=>{const db=rq.result;try{const t=db.transaction('proj','readonly');const g=t.objectStore('proj').get(pid);g.onsuccess=()=>res(g.result||null);g.onerror=()=>rej(g.error);}catch(e){rej(e)}};rq.onerror=()=>rej(rq.error);});}
+async function bootIframe(fr){document.body.appendChild(fr);for(let i=0;i<300;i++){await sleep(100);const w=fr.contentWindow;if(w&&w.A&&w.A.pid&&w.A.store)return w;}return null}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.store);i++)await sleep(100);await sleep(800);const A=W.A;
+ // 1. create + first save
+ const pid=await A.createProject('Save test');ok('project created with a live pid',!!(pid||A.pid),J({pid,A:A.pid}));
+ const id=A.pid;
+ const a1=A.newNode('rect');a1.name='a1';A.state.root.push(a1);
+ const rev0=A.rev;
+ const s1=await A.saveNow();ok('first save succeeds',s1===true,String(A.saveError));
+ ok('status saved after save',A.saveStatus==='saved',A.saveStatus);
+ ok('revision bumps by one per save',A.rev===rev0+1,'rev='+A.rev+' was '+rev0);
+ // 2. second save lands in raw storage
+ const a2=A.newNode('rect');a2.name='a2';A.state.root.push(a2);
+ await A.saveNow();
+ const rec=await rawRead(id);
+ ok('stored record has both elements',rec&&rec.state&&rec.state.root&&rec.state.root.length===2,J(rec&&rec.state&&rec.state.root&&rec.state.root.map(n=>n.name)));
+ ok('stored revision matches the tab',rec&&rec.rev===A.rev,'rev='+(rec&&rec.rev)+' vs '+A.rev);
+ ok('stored schema tag present',rec&&rec.schema===2&&rec.app==='pinaxel',J({s:rec&&rec.schema,app:rec&&rec.app}));
+ // 3. dirty() + autosave
+ const a3=A.newNode('rect');a3.name='a3';A.state.root.push(a3);A.dirty();
+ ok('dirty() marks unsaved',A.saveStatus==='unsaved',A.saveStatus);
+ const revBeforeAuto=A.rev;
+ for(let i=0;i<40&&!(A.saveStatus==='saved'&&A.rev===revBeforeAuto+1);i++)await sleep(250);
+ ok('autosave fired and saved',A.saveStatus==='saved'&&A.rev===revBeforeAuto+1,J({st:A.saveStatus,rev:A.rev,want:revBeforeAuto+1}));
+ // 4. recovery slot lifecycle
+ A.state.root.push(A.newNode('rect'));
+ ok('writeRecovery writes a slot for this project',A.writeRecovery()===true,'false');
+ const rr=A.readRecovery();
+ ok('readRecovery finds the slot (own session)',!!(rr&&rr.pid===id),J(rr&&{pid:rr.pid,sid:rr.sid}));
+ ok('slot carries the unsaved state',rr&&rr.state&&rr.state.root&&rr.state.root.length===4,'len='+(rr&&rr.state&&rr.state.root&&rr.state.root.length));
+ A.clearRecovery(id);
+ ok('clearRecovery removes the slot',A.readRecovery()===null||!A.readRecovery(),'still there');
+ A.state.root.pop();await A.saveNow();
+ // 5. failed save: error status + recovery slot, data kept in the tab
+ const put=A.store.put;let broke=true;A.store.put=function(){if(broke){const e=new Error('quota');e.name='QuotaExceededError';throw e;}return put.apply(this,arguments);};
+ const a4=A.newNode('rect');a4.name='a4';A.state.root.push(a4);
+ const sFail=await A.saveNow();A.store.put=put;
+ ok('failed save returns false',sFail===false,String(sFail));
+ ok('failed save sets error status',A.saveStatus==='error',A.saveStatus);
+ ok('failed save writes the emergency recovery slot',!!A.readRecovery(),'none');
+ ok('quota error named for the user',/full/i.test(A.saveError),A.saveError);
+ const recAfterFail=await rawRead(id);
+ ok('failed save did NOT corrupt stored data (still 3 elements)',recAfterFail&&recAfterFail.state.root.length===3,'len='+(recAfterFail&&recAfterFail.state.root.length));
+ broke=false;const sRecover=await A.saveNow();A.clearRecovery(id);
+ ok('save recovers once storage works again',sRecover===true&&A.saveStatus==='saved',J({sRecover,st:A.saveStatus}));
+ // 6. two tabs: B saves first, A must conflict without overwriting
+ const fr2=document.createElement('iframe');fr2.src='../../index.html';fr2.style.cssText='width:1200px;height:800px';
+ const WB=await bootIframe(fr2);ok('second tab booted',!!WB,'no A in tab B');
+ const B=WB&&WB.A;
+ if(B){ await B.openProject(id);
+  const b1=B.newNode('rect');b1.name='b1';B.state.root.push(b1);
+  const revBeforeB=A.rev;const sb=await B.saveNow();ok('tab B save succeeds (rev +1)',sb===true&&B.rev===revBeforeB+1,J({sb,rev:B.rev,want:revBeforeB+1}));
+  const a5=A.newNode('rect');a5.name='a5';A.state.root.push(a5);
+  const sa=await A.saveNow();
+  ok('tab A save is refused',sa===false,String(sa));
+  ok('tab A sees the conflict state',A.saveStatus==='conflict'&&!!A.conflict,J({st:A.saveStatus,c:A.conflict}));
+  const recFinal=await rawRead(id);
+  const names=recFinal&&recFinal.state.root.map(n=>n.name);
+  ok("stored data is still tab B's version (b1 in, a5 out)",!!(names&&names.includes('b1')&&!names.includes('a5')),J(names));
+  ok("stored revision is tab B's, not regressed",recFinal&&recFinal.rev===B.rev,'rev='+(recFinal&&recFinal.rev)+' vs B '+B.rev);
+ }
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

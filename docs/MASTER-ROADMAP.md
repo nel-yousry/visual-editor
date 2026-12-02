@@ -20,7 +20,7 @@ Status words: DONE, PARTIAL, NEEDS TESTING, NOT STARTED, DEFERRED, BLOCKED. No d
 | Inspector (position, fill, border, radius, shadow, typography) | PARTIAL | Shadow has no spread or inset | Low | Per-field tests |
 | Assets (IndexedDB upload, replace, crop) | NEEDS TESTING | Small buttons on mobile | Medium | Upload/replace/delete-used-asset tests |
 | Undo/redo | DONE for design edits (tested, incl. viewport fix) | 600-element timing not re-measured | Medium | `tests/undo-viewport` |
-| Save/load, autosave, recovery, multi-tab protection | NEEDS TESTING | Browser-only storage; crash-mid-write not tested | High | Kill-tab tests |
+| Save/load, autosave, recovery, multi-tab protection | DONE (tested Dec 2, 2026) | OS crash mid-write cannot be simulated; the failed-save path is tested instead | Low | `tests/save-load` (25), incl. a real two-tab conflict run |
 | Code Studio (HTML/CSS, live preview, two-way sync) | PARTIAL | Comments and custom code lost when canvas edits regenerate code; no folding (deferred) | High | Round-trip tests with hand-written CSS |
 | Import/export (HTML, CSS, JSON, zips) | PARTIAL | No PNG/JPG/SVG/PDF export | Medium | `tests/export-*` cover sizes only |
 
