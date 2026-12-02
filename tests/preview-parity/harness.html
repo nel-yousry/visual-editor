@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Step 5: preview/export vs canvas parity. The exported standalone document (what Preview and Complete HTML show) is
+// rendered in nested iframes at real widths, and computed styles are compared with the canvas-effective values at the
+// matching breakpoint: position, size, fill, font size, hide, group shifts, and ROTATION. Custom widths check that the
+// media queries (not the editor) decide rendering above/below each breakpoint.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const a=A.newNode('rect');a.x=100;a.y=100;a.w=200;a.h=100;a.fill='#ff0000';a.rs={tablet:{x:300,fill:'#0000ff',rot:45},mobile:{x:50,w:80}};
+ const b=A.newNode('text');b.x=100;b.y=300;b.w=300;b.h=40;b.text='hello';b.fs=20;b.rs={tablet:{fs:30},mobile:{hid:true}};
+ const c=A.newNode('rect');c.x=500;c.y=100;c.w=60;c.h=60;const g=A.newGroup([c],'G');g.rs={tablet:{dx:40,dy:10}};
+ A.state.root.push(a,b,g);A.sel=[];A.histReset();A.resp.onLoad();A.refresh(true);return {a,b,c,g}}
+async function renderAt(doc,width){const fr=document.createElement('iframe');fr.style.cssText='width:'+width+'px;height:900px;border:0';fr.setAttribute('sandbox','allow-same-origin');document.body.appendChild(fr);
+ await new Promise(r=>{fr.onload=r;fr.srcdoc=doc;});await new Promise(r=>setTimeout(r,300));return fr}
+const cls=id=>'e-'+id;
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A;
+ const {a,b,c,g}=build();const doc=A.standaloneHTML();
+ const read=async(width,ids)=>{const fr=await renderAt(doc,width);const w=fr.contentWindow,out={};const P=['left','top','width','height','fontSize','display','backgroundColor','transform'];const grab=el=>{if(!el)return null;const cs=w.getComputedStyle(el),o={};P.forEach(p=>o[p]=cs[p]);return o};ids.forEach(id=>{out[id]=grab(w.document.querySelector('.'+cls(id)))});out._ab=grab(w.document.querySelector('.artboard'));fr.remove();return out};
+ // canvas-effective reference values at each ctx
+ const ref={};for(const [ctx,vp] of [['base','desktop'],['tablet','tablet'],['mobile','mobile']]){A.resp.setViewport(vp);ref[ctx]={ax:A.find(a.id).node.x,aw:A.find(a.id).node.w,afill:A.find(a.id).node.fill,arot:A.find(a.id).node.rot||0,bfs:A.find(b.id).node.fs,bhid:!!A.find(b.id).node.hid,cx:A.find(c.id).node.x,cy:A.find(c.id).node.y};}
+ // desktop render (1280)
+ {const r=await read(1280,[a.id,b.id,c.id]);const A0=r[a.id],B0=r[b.id],C0=r[c.id];
+  ok('1280: A at base position',A0.left==='100px'&&A0.top==='100px'&&A0.width==='200px',J([A0.left,A0.top,A0.width]));
+  ok('1280: A fill red, no rotation',A0.backgroundColor==='rgb(255, 0, 0)'&&(A0.transform==='none'||!A0.transform),J([A0.backgroundColor,A0.transform]));
+  ok('1280: B fs 20 visible',B0.fontSize==='20px'&&B0.display!=='none',J([B0.fontSize,B0.display]));
+  ok('1280: C unshifted',C0.left==='500px'&&C0.top==='100px',J([C0.left,C0.top]));
+  ok('1280: artboard base width',r._ab.width==='1280px',r._ab.width);
+  ok('parity: canvas reference matches (base)',ref.base.ax===100&&ref.base.aw===200&&ref.base.arot===0,J(ref.base));}
+ // tablet render (768): overrides + rotation + group shift
+ {const r=await read(768,[a.id,b.id,c.id]);const A0=r[a.id],B0=r[b.id],C0=r[c.id];
+  ok('768: A moved to tablet x',A0.left==='300px',A0.left);
+  ok('768: A fill blue',A0.backgroundColor==='rgb(0, 0, 255)',A0.backgroundColor);
+  const m=/matrix\(([^)]+)\)/.exec(A0.transform||'');const rot=m?Math.round(Math.atan2(+m[1].split(',')[1],+m[1].split(',')[0])*180/Math.PI*10)/10:null;
+  ok('768: A rotated 45deg in the export',rot===45,J([A0.transform,rot]));
+  ok('768: B fs 30',B0.fontSize==='30px',B0.fontSize);
+  ok('768: C shifted by the group (540/110)',C0.left==='540px'&&C0.top==='110px',J([C0.left,C0.top]));
+  ok('768: artboard 768 wide',r._ab.width==='768px',r._ab.width);
+  ok('parity: canvas reference matches (tablet)',ref.tablet.ax===300&&ref.tablet.afill==='#0000ff'&&ref.tablet.arot===45&&ref.tablet.bfs===30&&ref.tablet.cx===540&&ref.tablet.cy===110,J(ref.tablet));}
+ // mobile render (390): mobile override, inherited tablet fill/rotation, hide, inherited group shift
+ {const r=await read(390,[a.id,b.id,c.id]);const A0=r[a.id],B0=r[b.id],C0=r[c.id];
+  ok('390: A at mobile x/w',A0.left==='50px'&&A0.width==='80px',J([A0.left,A0.width]));
+  ok('390: A keeps tablet fill and rotation via cascade',A0.backgroundColor==='rgb(0, 0, 255)'&&A0.transform!=='none',J([A0.backgroundColor,A0.transform]));
+  ok('390: B hidden',B0.display==='none',B0.display);
+  ok('390: C keeps the inherited shift',C0.left==='540px',C0.left);
+  ok('390: artboard 390 wide',r._ab.width==='390px',r._ab.width);
+  ok('parity: canvas reference matches (mobile)',ref.mobile.ax===50&&ref.mobile.aw===80&&ref.mobile.bhid===true&&ref.mobile.cx===540,J(ref.mobile));}
+ // custom widths: the media query, not the editor, picks the rules
+ {const above=await read(1025,[a.id]);ok('custom 1025px (above tablet bp): base styles',above[a.id].left==='100px',above[a.id].left);
+  const atBp=await read(1024,[a.id]);ok('custom 1024px (at tablet bp): tablet styles',atBp[a.id].left==='300px',atBp[a.id].left);
+  const mid=await read(500,[a.id,b.id]);ok('custom 500px (between bps): mobile styles',mid[a.id].left==='50px'&&mid[b.id].display==='none',J([mid[a.id].left,mid[b.id].display]));
+  const at641=await read(641,[b.id]);ok('custom 641px (above mobile bp): B visible again (tablet rules)',at641[b.id].display!=='none'&&at641[b.id].fontSize==='30px',J([at641[b.id].display,at641[b.id].fontSize]));
+  const at640=await read(640,[b.id]);ok('custom 640px (at mobile bp): B hidden',at640[b.id].display==='none',at640[b.id].display);}
+ // preview frame widths offered by the UI (820px tablet button, 390px phone button) land in the right media
+ {const r820=await read(820,[a.id]);ok('preview button 820px: tablet styles',r820[a.id].left==='300px',r820[a.id].left);
+  const r390=await read(390,[a.id]);ok('preview button 390px: mobile styles',r390[a.id].left==='50px',r390[a.id].left);}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
