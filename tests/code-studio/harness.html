@@ -46,6 +46,17 @@ setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=
  ok('unknown selector is named too',/nope/.test(status),status);
  ok('hand-written code is kept exactly (comment survives)',A.codeStore&&A.codeStore.css===written,'codeStore differs');
  ok('nothing pending after apply',A.codePending()===false,String(A.codePending()));
+ // 3b. bare top-level rules: reported when hand-written, silent for the exporter's own selectors
+ {const gen=A.exportParts();const clean=await A.code.parse(gen.html,gen.css);
+  ok('generated code reports no top-level rules (no false alarm)',!(clean.unsupported||[]).some(x=>/top-level/.test(x)),J(clean.unsupported));
+  const hand=await A.code.parse(gen.html,gen.css+'\n.nope { color: red; }\nh1, .card:hover { margin: 0; }\n');
+  const u=hand.unsupported||[];
+  ok('a bare hand-written rule is reported as a top-level rule',u.some(x=>/\.nope \(top-level rule\)/.test(x)),J(u));
+  ok('every odd selector in a comma list is reported',u.some(x=>/^h1 \(top-level/.test(x))&&u.some(x=>/\.card:hover \(top-level/.test(x)),J(u));
+  {const b=A.newNode('button');b.x=10;b.y=500;b.w=100;b.h=40;b.text='B';b.hfill='#00ff00';A.state.root.push(b);const p=A.exportParts();A.state.root.pop();
+   ok('the generated css really contains a hover rule (so the next check means something)',/:hover/.test(p.css),'no hover rule generated');
+   const rb=await A.code.parse(p.html,p.css);
+   ok('the exporter hover rule for buttons is not reported',!(rb.unsupported||[]).some(x=>/top-level/.test(x)),J(rb.unsupported));}}
  // 4. documented limitation pinned: a canvas edit regenerates and drops hand-written comments
  A.find(a.id).node.x=A.find(a.id).node.x+10;A.commit();
  for(let i=0;i<100&&taC.value===written;i++)await sleep(100);

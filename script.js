@@ -2308,6 +2308,13 @@ async function parse(html, css){
       const B = A.resp.bps(); const unsupported = [];
       const pxv = v => { const f = parseFloat(v); return isNaN(f) ? undefined : f; }; const TA_IMPORT = ['left', 'center', 'right', 'justify'];
       const visit = rules => Array.from(rules).forEach(r => {
+        if(r.type === 1){
+          /* a top-level rule is only reported when it is not one of the selectors the exporter itself writes */
+          const KNOWN = /^(\*|\*::before|\*::after|::before|::after|body|html|\.artboard|\.el|\.el\[hidden\]|\.e-[\w-]+|\.e-[\w-]+:hover)$/;
+          const parts = (r.selectorText || '').split(',').map(x => x.trim()).filter(Boolean);
+          const odd = parts.filter(x => !KNOWN.test(x)); if(odd.length) unsupported.push(...odd.map(x => x + ' (top-level rule)'));
+          return;
+        }
         if(r.type !== 4){ return; }
         const m = /^\(\s*max-width:\s*([\d.]+)px\s*\)$/.exec(r.conditionText.trim()); const bp = m ? (+m[1] === B.tablet ? 'tablet' : +m[1] === B.mobile ? 'mobile' : '') : '';
         if(!bp){ unsupported.push(r.conditionText); return; }

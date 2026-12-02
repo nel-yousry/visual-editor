@@ -14,6 +14,8 @@
 2. A group's tablet shift comes back from import as shifts on each child, not as a group override. The layout is identical, but the group-level override is gone after a code round trip.
 3. A text element's zero-width border colour comes back as its text colour. Invisible, since the width is 0.
 4. Shadow colours come back with spaces (`rgba(0, 0, 0, 0.3)`). Cosmetic.
-5. Top-level rules outside any `@media` block, such as a bare `.nope {}` selector, are not reported as unsupported. Only rules inside `@media` are scanned.
+5. FIXED: top-level rules outside any `@media` block, such as a bare `.nope {}`, used to be ignored silently. They are now named on the status line as `<selector> (top-level rule)`. The exporter's own selectors (`*`, `body`, `.artboard`, `.el`, `.el[hidden]`, `.e-<id>`, `.e-<id>:hover`, `::before`, `::after`) are not reported, so the app's own generated code gives no false alarm. Every odd selector in a comma list is reported separately.
 
-Limits 2 and 5 are candidates for later fixes. Neither was changed here.
+Limit 2 is a candidate for a later fix (see `docs/DESIGN-GROUP-SHIFT-ROUNDTRIP.md`).
+
+Still noisy, unchanged: the status line lists `.artboard` as unsupported when a breakpoint media block contains the exporter's own artboard size rule.
