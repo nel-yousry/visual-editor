@@ -1,0 +1,93 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Step 4: responsive groups. A group node may carry rs = {tablet:{dx,dy,hid}, mobile:{...}}: dx/dy shift every descendant
+// leaf (nested groups accumulate, mobile inherits tablet), hid hides the whole subtree. Leaf overrides never bake in a
+// group shift. Export bakes shifts/hides into per-leaf CSS as a diff against the wider breakpoint.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const r1=A.newNode('rect');r1.x=100;r1.y=100;r1.w=200;r1.h=100;const r2=A.newNode('rect');r2.x=400;r2.y=300;r2.w=100;r2.h=100;
+ const g=A.newGroup([r1,r2],'G');A.state.root.push(g);A.sel=[g.id];A.histReset();A.resp.onLoad();A.refresh(true);return {g,r1,r2}}
+const nd=id=>W.A.find(id).node;
+const canon=id=>W.A.canonState().root[0];
+const media=(css,bp)=>{const parts=css.split('/* Pinaxel ');const sec=parts.filter(s=>s.indexOf(bp+':')===0);return sec.length?'/* Pinaxel '+sec.join('/* Pinaxel '):'';};
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A;
+ // 1. shift at tablet: leaves move together, data stored once on the group, leaves untouched
+ {const {g,r1,r2}=build();A.resp.setViewport('tablet');A.resp.setGroupShift(g.id,50,20);
+  ok('shift: live leaves moved by the group shift',nd(r1.id).x===150&&nd(r1.id).y===120&&nd(r2.id).x===450&&nd(r2.id).y===320,J([nd(r1.id).x,nd(r1.id).y,nd(r2.id).x,nd(r2.id).y]));
+  const c=canon();ok('shift: stored once on the group',c.rs&&c.rs.tablet&&c.rs.tablet.dx===50&&c.rs.tablet.dy===20,J(c.rs));
+  ok('shift: no per-leaf overrides written',!c.children[0].rs&&!c.children[1].rs,J([c.children[0].rs,c.children[1].rs]));}
+ // 2. mobile inherits the tablet shift
+ {const {g,r1}=build();A.resp.setViewport('tablet');A.resp.setGroupShift(g.id,50,20);A.resp.setViewport('mobile');
+  ok('inherit: mobile shows the tablet shift',nd(r1.id).x===150&&nd(r1.id).y===120,J([nd(r1.id).x,nd(r1.id).y]));}
+ // 3. nested groups accumulate
+ {const A2=W.A;A2.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+  const r1=A2.newNode('rect');r1.x=100;r1.y=100;r1.w=50;r1.h=50;const inner=A2.newGroup([r1],'Inner');const outer=A2.newGroup([inner],'Outer');
+  A2.state.root.push(outer);A2.sel=[outer.id];A2.histReset();A2.resp.onLoad();A2.refresh(true);
+  A2.resp.setViewport('tablet');A2.resp.setGroupShift(outer.id,10,0);A2.resp.setGroupShift(inner.id,5,7);
+  ok('nested: leaf moves by the sum 15/7',nd(r1.id).x===115&&nd(r1.id).y===107,J([nd(r1.id).x,nd(r1.id).y]));
+  ok('nested: shifts stored on their own groups',A2.canonState().root[0].rs.tablet.dx===10&&A2.canonState().root[0].children[0].rs.tablet.dx===5,J(A2.canonState().root[0]));}
+ // 4. moving a single leaf inside a shifted group never bakes in the shift
+ {const {g,r1}=build();A.resp.setViewport('tablet');A.resp.setGroupShift(g.id,50,20);nd(r1.id).x=155;A.commit();
+  ok('leaf move: live value kept',nd(r1.id).x===155,nd(r1.id).x);
+  const c=canon();ok('leaf move: override stored without the shift (105, not 155)',c.children[0].rs&&c.children[0].rs.tablet&&c.children[0].rs.tablet.x===105,J(c.children[0].rs));
+  ok('leaf move: group shift intact',c.rs&&c.rs.tablet&&c.rs.tablet.dx===50,J(c.rs));}
+ // 5. hide the whole group at tablet
+ {const {g,r1,r2}=build();A.resp.setViewport('tablet');A.resp.setHide(g.id,'tablet',true);
+  ok('hide: live leaves hidden at tablet',nd(r1.id).hid===true&&nd(r2.id).hid===true,J([nd(r1.id).hid,nd(r2.id).hid]));
+  const c=canon();ok('hide: stored on the group only',c.rs&&c.rs.tablet&&c.rs.tablet.hid===true&&!c.children[0].rs&&!c.children[1].rs,J([c.rs,c.children[0].rs]));
+  A.resp.setViewport('desktop');ok('hide: base shows the leaves',!nd(r1.id).hid&&!nd(r2.id).hid,J([nd(r1.id).hid,nd(r2.id).hid]));
+  A.resp.setViewport('mobile');ok('hide: mobile inherits the hide',nd(r1.id).hid===true&&nd(r2.id).hid===true,J([nd(r1.id).hid,nd(r2.id).hid]));}
+ // 6. export bakes the shift into per-leaf CSS at tablet
+ {const {g,r1,r2}=build();A.resp.setViewport('tablet');A.resp.setGroupShift(g.id,50,20);const css=A.exportParts().css;const t=media(css,'tablet');
+  ok('export tablet: leaf 1 left = 150px',t.indexOf('left: 150px')!==-1,t.slice(0,400));
+  ok('export tablet: leaf 1 top = 120px',t.indexOf('top: 120px')!==-1,t.slice(0,400));
+  ok('export tablet: leaf 2 left = 450px',t.indexOf('left: 450px')!==-1,t.slice(0,400));
+  const m=media(css,'mobile');ok('export mobile: nothing repeated (cascade inherits)',m.indexOf('left: 150px')===-1,m.slice(0,200));}
+ // 7. export: mobile shift replaces, emitted as a diff against tablet
+ {const {g,r1}=build();A.resp.setViewport('tablet');A.resp.setGroupShift(g.id,10,0);A.resp.setViewport('mobile');A.resp.setGroupShift(g.id,30,0);
+  const css=A.exportParts().css;ok('export diff: tablet media has 110px',media(css,'tablet').indexOf('left: 110px')!==-1,media(css,'tablet').slice(0,300));
+  ok('export diff: mobile media has 130px',media(css,'mobile').indexOf('left: 130px')!==-1,media(css,'mobile').slice(0,300));}
+ // 8. explicit zero at mobile cancels the inherited shift
+ {const {g,r1}=build();A.resp.setViewport('tablet');A.resp.setGroupShift(g.id,10,0);A.resp.setViewport('mobile');A.resp.setGroupShift(g.id,0,0);
+  const c=canon();ok('zero: mobile dx stored as explicit 0',c.rs&&c.rs.mobile&&c.rs.mobile.dx===0,J(c.rs));
+  ok('zero: mobile live shows the base position',nd(r1.id).x===100,nd(r1.id).x);
+  const css=A.exportParts().css;ok('zero: mobile media emits left: 100px (cancels tablet)',media(css,'mobile').indexOf('left: 100px')!==-1,media(css,'mobile').slice(0,300));}
+ // 9. export: group hide emits display:none per leaf at tablet, nothing at mobile
+ {const {g,r1,r2}=build();A.resp.setViewport('tablet');A.resp.setHide(g.id,'tablet',true);const css=A.exportParts().css;const t=media(css,'tablet');
+  const none=(t.match(/display: none/g)||[]).length;ok('export hide: both leaves display:none at tablet',none>=2,'count '+none);
+  ok('export hide: mobile media repeats nothing',media(css,'mobile').indexOf('display: none')===-1,media(css,'mobile').slice(0,200));}
+ // 10. shift fields affect only the active breakpoint; base has no shift fields (move by dragging)
+ {const {g}=build();ok('base: setGroupShift refused',A.resp.setGroupShift(g.id,9,9)===false,String(A.resp.setGroupShift(g.id,9,9)));
+  ok('base: nothing stored',!canon().rs,J(canon().rs));}
+ // 11. reset chips path: resetOverride removes one key, all removes everything
+ {const {g}=build();A.resp.setViewport('tablet');A.resp.setGroupShift(g.id,50,20);A.resp.setHide(g.id,'tablet',true);
+  A.resp.resetOverride(g.id,'tablet','dx');let c=canon();ok('reset one: dx gone, rest kept',c.rs&&c.rs.tablet&&c.rs.tablet.dx===undefined&&c.rs.tablet.dy===20&&c.rs.tablet.hid===true,J(c.rs));
+  A.resp.resetOverride(g.id,'tablet');c=canon();ok('reset all: group has no overrides left',!c.rs,J(c.rs));
+  ok('reset all: live leaves back at base',nd(c.children[0].id).x===100,nd(c.children[0].id).x);}
+ // 12. untrusted project data
+ {const clean=p=>{const st=A.normalizeState(p);return st.root[0]&&st.root[0].rs;};
+  const grp=(rs)=>({name:'t',artboard:{w:1280,h:800},root:[{id:'g1',type:'group',name:'G',visible:true,locked:false,children:[{id:'x1',type:'rect',x:1,y:1,w:2,h:2}],rs}]});
+  ok('untrusted: leaf keys dropped from a group',clean(grp({tablet:{dx:5,x:99,fs:22}})).tablet.dx===5&&!clean(grp({tablet:{dx:5,x:99,fs:22}})).tablet.x,J(clean(grp({tablet:{dx:5,x:99,fs:22}}))));
+  ok('untrusted: non-number dx dropped',clean(grp({tablet:{dx:'50'}}))===undefined,J(clean(grp({tablet:{dx:'50'}}))));
+  ok('untrusted: huge dx clamped',clean(grp({tablet:{dx:99999}})).tablet.dx===20000,J(clean(grp({tablet:{dx:99999}}))));
+  ok('untrusted: group hid boolean kept',clean(grp({mobile:{hid:true}})).mobile.hid===true,'');
+  const leaf=A.normalizeState({name:'t',artboard:{w:1280,h:800},root:[{id:'x1',type:'rect',x:1,y:1,w:2,h:2,rs:{tablet:{dx:9}}}]});
+  ok('untrusted: dx dropped from a LEAF override',!leaf.root[0].rs,J(leaf.root[0].rs));}
+ // 13. undo/redo covers group overrides
+ {const {g,r1}=build();A.resp.setViewport('tablet');A.resp.setGroupShift(g.id,50,20);
+  A.undo();ok('undo: shift gone from canon',!canon().rs,J(canon().rs));ok('undo: live back at base',nd(r1.id).x===100,nd(r1.id).x);
+  A.redo();ok('redo: shift back',canon().rs.tablet.dx===50&&nd(r1.id).x===150,J(canon().rs));}
+ // 14. strip UI for a selected group
+ {const {g}=build();A.resp.setViewport('tablet');A.select([g.id]);A.ui.renderInspector();const doc=W.document;
+  const btns=[...doc.querySelectorAll('#resp-strip .rs-hide')];ok('UI: group hide row with tablet+mobile only',btns.length===2&&btns[0].dataset.lv==='tablet'&&btns[1].dataset.lv==='mobile',btns.map(b=>b.dataset.lv).join(','));
+  const gx=doc.querySelector('#rs-gdx'),gy=doc.querySelector('#rs-gdy');ok('UI: shift fields shown at tablet',!!gx&&!!gy,'');
+  gx.value='40';gy.value='15';gx.dispatchEvent(new W.Event('change'));
+  ok('UI: typing a shift stores it',canon().rs&&canon().rs.tablet&&canon().rs.tablet.dx===40&&canon().rs.tablet.dy===15,J(canon().rs));
+  btns[0].click();ok('UI: hide button stores group hide',canon().rs&&canon().rs.tablet&&canon().rs.tablet.hid===true,J(canon().rs));
+  A.resp.setViewport('desktop');A.ui.renderInspector();
+  ok('UI: no shift fields at base',!doc.querySelector('#rs-gdx'),'');}
+ // 15. group overrides trigger the responsive export artboard sizing
+ {const {g}=build();A.resp.setViewport('tablet');A.resp.setGroupShift(g.id,50,20);const css=A.exportParts().css;
+  ok('export: tablet artboard 768px present (responsive sizing triggers on group overrides)',/@media \(max-width: 1024px\) \{\n  \.artboard \{\n    width: 768px/.test(css),(css.match(/\.artboard \{[\s\S]{0,80}/)||['none'])[0]);}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

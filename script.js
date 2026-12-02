@@ -2452,10 +2452,19 @@ A.cleanRs = function(rs){
     if(Object.keys(c).length) out[bp] = c; });
   return Object.keys(out).length ? out : undefined;
 };
+/* group overrides (Step 4): only dx/dy shifts and hid, clamped; anything else is dropped as untrusted */
+const cleanRsGroup = rs => {
+  if(!rs || typeof rs !== 'object' || Array.isArray(rs)) return undefined; const out = {};
+  ['tablet', 'mobile'].forEach(bp => { const r = rs[bp]; if(!r || typeof r !== 'object') return; const c = {};
+    if(typeof r.hid === 'boolean') c.hid = r.hid;
+    ['dx', 'dy'].forEach(k => { const v = r[k]; if(typeof v === 'number' && isFinite(v)) c[k] = A.clamp(v, -20000, 20000); });
+    if(Object.keys(c).length) out[bp] = c; });
+  return Object.keys(out).length ? out : undefined;
+};
 const normState0 = A.normalizeState;
 A.normalizeState = function(p){
   const st = normState0.apply(this, arguments);
-  A.walk(st.root, n => { if(n.rs !== undefined){ const c = A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; }
+  A.walk(st.root, n => { if(n.rs !== undefined){ const c = n.children ? cleanRsGroup(n.rs) : A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; }
     if(n.shx !== undefined){ const x = cleanShx(n.shx); if(x.length) n.shx = x; else delete n.shx; } });
   if(st.vp && typeof st.vp === 'object'){ const v = st.vp, ok = k => typeof v[k] === 'number' && isFinite(v[k]) && v[k] >= 1 && v[k] <= 20000; if(!['desktop', 'laptop', 'tablet', 'mobile', 'custom'].includes(v.preset)) v.preset = 'desktop'; ['w', 'h', 'dw', 'dh'].forEach(k => { if(!ok(k)) delete v[k]; }); } else if(st.vp !== undefined) delete st.vp;
   if(st.bps !== undefined){ const b = st.bps; const t = b && +b.tablet, m = b && +b.mobile;
@@ -2467,6 +2476,13 @@ const bps = () => { const b = (A.state && A.state.bps) || {}; const t = +b.table
 R.bps = bps; R.DEF_BP = DEF_BP; R.BP_MIN = BP_MIN; R.BP_MAX = BP_MAX;
 const chain = ctx => ctx === 'mobile' ? ['tablet', 'mobile'] : ctx === 'tablet' ? ['tablet'] : [];
 const leaves = (nodes, fn) => nodes.forEach(n => { if(n.children) leaves(n.children, fn); else { fn(n); if(n.kids) leaves(n.kids, fn); } });
+const leavesP = (nodes, path, fn) => nodes.forEach(n => { if(n.children) leavesP(n.children, path.concat(n), fn); else { fn(n, path); if(n.kids) leavesP(n.kids, path.concat(n), fn); } });
+/* Step 4: responsive groups. A group node may carry rs = {tablet:{dx,dy,hid}, mobile:{...}}: dx/dy shift every descendant
+   leaf (nested groups accumulate), hid hides the whole subtree. Same desktop-first cascade as leaves (mobile inherits
+   tablet unless it overrides). A leaf's final position = its own effective value + the sum of ancestor group shifts. */
+const gEff = (g, ctx, p) => { let v; chain(ctx).forEach(l => { const o = g.rs && g.rs[l]; if(o && o[p] !== undefined) v = o[p]; }); return v; };
+const gAcc = (path, ctx) => { const a = {dx:0, dy:0, hid:false}; (path || []).forEach(g => { if(!g.children) return; const x = gEff(g, ctx, 'dx'), y = gEff(g, ctx, 'dy'); if(typeof x === 'number') a.dx += x; if(typeof y === 'number') a.dy += y; if(gEff(g, ctx, 'hid') === true) a.hid = true; }); return a; };
+R.groupAcc = gAcc;
 const hasProp = (n, p) => p === 'shx' || n[p] !== undefined;
 const ctxFor = w => { const b = bps(); return w <= b.mobile ? 'mobile' : w <= b.tablet ? 'tablet' : 'base'; };
 R.ctxForWidth = ctxFor;
@@ -2476,10 +2492,14 @@ function eff(n, ctx, p){ let v = n[p]; if(p === 'hid') v = !!n.hid; if(p === 'sh
 function project(ctx){
   proj = new Map(); R.ctx = ctx;
   const ab = A.state.artboard; baseAb = {w:ab.w, h:ab.h};
-  leaves(A.state.root, n => {
+  leavesP(A.state.root, [], (n, path) => {
+    const acc = gAcc(path, ctx);
     const P = {}, B = {};
-    RPALL.concat('hid').forEach(p => { if(p !== 'hid' && !hasProp(n, p)) return; B[p] = p === 'hid' ? !!n.hid : (p === 'shx' ? cl(n.shx || []) : cl(n[p])); P[p] = cl(eff(n, ctx, p)); n[p] = cl(P[p]); });
-    proj.set(n.id, {P, B});
+    RPALL.concat('hid').forEach(p => { if(p !== 'hid' && !hasProp(n, p)) return; B[p] = p === 'hid' ? !!n.hid : (p === 'shx' ? cl(n.shx || []) : cl(n[p]));
+      let v = cl(eff(n, ctx, p));
+      if(p === 'x') v += acc.dx; else if(p === 'y') v += acc.dy; else if(p === 'hid') v = !!(v || acc.hid);
+      P[p] = v; n[p] = cl(v); });
+    proj.set(n.id, {P, B, acc});
   });
   const vp = A.state.vp || {}; if(vp.w) ab.w = vp.w; if(vp.h) ab.h = vp.h;
 }
@@ -2487,7 +2507,7 @@ function project(ctx){
 function settle(st){
   if(!proj) return st;
   const ctx = R.ctx;
-  leaves(st.root, n => {
+  leavesP(st.root, [], (n) => {
     const e = proj.get(n.id); if(!e) return;
     RPALL.concat('hid').forEach(p => {
       if(!(p in e.B)) return;
@@ -2495,7 +2515,10 @@ function settle(st){
       if(!eq(cur, e.P[p]) && !(typeof cur === 'number' && isNaN(cur))){
         n.rs = n.rs || {}; n.rs[ctx] = n.rs[ctx] || {};
         const lower = chain(ctx).slice(0, -1); let inh = e.B[p]; lower.forEach(l => { const o = n.rs && n.rs[l]; if(o && o[p] !== undefined) inh = o[p]; });
-        if(eq(cur, inh)) delete n.rs[ctx][p]; else n.rs[ctx][p] = cl(cur);
+        /* a leaf override never bakes in an ancestor group shift: store the value without the shift */
+        if(p === 'x' || p === 'y'){ const store = p === 'x' ? cur - (e.acc ? e.acc.dx : 0) : cur - (e.acc ? e.acc.dy : 0);
+          if(eq(store, inh)) delete n.rs[ctx][p]; else n.rs[ctx][p] = cl(store); }
+        else if(eq(cur, inh)) delete n.rs[ctx][p]; else n.rs[ctx][p] = cl(cur);
       }
       if(p === 'hid'){ if(e.B.hid) n.hid = true; else delete n.hid; }
       else if(p === 'shx'){ if(e.B.shx && e.B.shx.length) n.shx = cl(e.B.shx); else delete n.shx; }
@@ -2570,15 +2593,28 @@ function mediaCSS(st){
     const walk = (nodes, path) => nodes.forEach(n => {
       if(n.children){ walk(n.children, path.concat(n)); return; }
       const o = n.rs && n.rs[bp]; const o2 = n.rs && (n.rs.tablet || n.rs.mobile) && RP2.some(k => (n.rs.tablet && n.rs.tablet[k] !== undefined) || (n.rs.mobile && n.rs.mobile[k] !== undefined));
-      if(o){
+      /* x/y/hid are emitted as a DIFF against the breakpoint above (base for tablet, tablet for mobile), including any
+         ancestor group shift/hide at each level. Unchanged values are inherited from the wider media query (CSS cascade). */
+      const up = bp === 'mobile' ? 'tablet' : 'base';
+      const acc = gAcc(path, bp), accUp = up === 'base' ? {dx:0, dy:0, hid:false} : gAcc(path, up);
+      const effX = (o && o.x !== undefined ? o.x : (up === 'mobile' && n.rs && n.rs.tablet && n.rs.tablet.x !== undefined ? n.rs.tablet.x : n.x)) + acc.dx;
+      const effY = (o && o.y !== undefined ? o.y : (up === 'mobile' && n.rs && n.rs.tablet && n.rs.tablet.y !== undefined ? n.rs.tablet.y : n.y)) + acc.dy;
+      const upX = (up === 'mobile' && n.rs && n.rs.tablet && n.rs.tablet.x !== undefined ? n.rs.tablet.x : n.x) + accUp.dx;
+      const upY = (up === 'mobile' && n.rs && n.rs.tablet && n.rs.tablet.y !== undefined ? n.rs.tablet.y : n.y) + accUp.dy;
+      const hidE = acc.hid || (o && o.hid !== undefined ? o.hid : (up === 'mobile' && n.rs && n.rs.tablet && n.rs.tablet.hid !== undefined ? n.rs.tablet.hid : !!n.hid));
+      const hidUp = accUp.hid || (up === 'mobile' && n.rs && n.rs.tablet && n.rs.tablet.hid !== undefined ? n.rs.tablet.hid : !!n.hid);
+      if(o || acc.dx || acc.dy || acc.hid || effX !== upX || effY !== upY || hidE !== hidUp){
         const par = A.parentBox(path); const og = A.originOf(par); const p = {};
         if(o2) Object.assign(p, newPropCSS(n, bp, par));
-        if(o.x !== undefined) p.left = A.round(o.x - og.x) + 'px'; if(o.y !== undefined) p.top = A.round(o.y - og.y) + 'px';
-        if(o.w !== undefined) p.width = A.round(o.w) + 'px'; if(o.h !== undefined) p.height = A.round(o.h) + 'px';
-        if(o.fs !== undefined && A.TYPES[n.type].textual) p['font-size'] = o.fs + 'px';
-        if(o.pad !== undefined){ p.padding = n.type === 'button' ? '0 ' + o.pad + 'px' : o.pad + 'px'; }
-        if(o.opacity !== undefined) p.opacity = o.opacity;
-        if(o.hid === true) p.display = 'none'; else if(o.hid === false) p.display = A.cssProps(n, par).display || 'block';
+        if(effX !== upX) p.left = A.round(effX - og.x) + 'px';
+        if(effY !== upY) p.top = A.round(effY - og.y) + 'px';
+        if(o){
+          if(o.w !== undefined) p.width = A.round(o.w) + 'px'; if(o.h !== undefined) p.height = A.round(o.h) + 'px';
+          if(o.fs !== undefined && A.TYPES[n.type].textual) p['font-size'] = o.fs + 'px';
+          if(o.pad !== undefined){ p.padding = n.type === 'button' ? '0 ' + o.pad + 'px' : o.pad + 'px'; }
+          if(o.opacity !== undefined) p.opacity = o.opacity;
+        }
+        if(hidE && !hidUp) p.display = 'none'; else if(!hidE && hidUp) p.display = A.cssProps(n, par).display || 'block';
         if(Object.keys(p).length) rules.push(`  .${A.classOf(n)} {\n${A.cssText(p, '    ')}\n  }`);
       }
       if(n.kids) walk(n.kids, path.concat(n));
@@ -2718,7 +2754,23 @@ R.setHide = function(id, level, on){
 
 /* ---- inspector strip ---- */
 R.hideState = n => { const e = proj && proj.get(n.id); const rs = n.rs || {}; return {base: e ? !!e.B.hid : !!n.hid, tablet: !!(rs.tablet && rs.tablet.hid), mobile: !!(rs.mobile && rs.mobile.hid)}; };
-const LBL = {x:'X', y:'Y', w:'Width', h:'Height', fs:'Font size', pad:'Padding', opacity:'Opacity', hid:'Hidden', rot:'Rotation', color:'Text color', fill:'Background', bc:'Border color', bw:'Border width', bs:'Border style', br:'Radius', lh:'Line height', ta:'Text align', fit:'Image fit', px:'Crop X', py:'Crop Y', sh:'Shadow', shx:'More shadows'};
+const LBL = {x:'X', y:'Y', w:'Width', h:'Height', fs:'Font size', pad:'Padding', opacity:'Opacity', hid:'Hidden', rot:'Rotation', color:'Text color', fill:'Background', bc:'Border color', bw:'Border width', bs:'Border style', br:'Radius', lh:'Line height', ta:'Text align', fit:'Image fit', px:'Crop X', py:'Crop Y', sh:'Shadow', shx:'More shadows', dx:'Shift X', dy:'Shift Y'};
+/* Step 4: set a group's shift at the ACTIVE breakpoint. Stores an explicit value (0 cancels an inherited shift);
+   deleting happens only when the value matches the inherited one. */
+R.setGroupShift = function(id, dx, dy){
+  const f0 = A.find(id); if(!f0 || !f0.node.children) return false;
+  const ctx = R.ctx; if(ctx === 'base') return false;
+  const live = proj ? (settle(A.state), true) : false; if(live) proj = null;
+  const g = A.find(id).node; g.rs = g.rs || {}; g.rs[ctx] = g.rs[ctx] || {};
+  const put = (k, v) => { v = Math.round(+v); if(!isFinite(v)) v = 0; v = A.clamp(v, -20000, 20000);
+    let inh; chain(ctx).slice(0, -1).forEach(l => { const o = g.rs && g.rs[l]; if(o && o[k] !== undefined) inh = o[k]; });
+    if(inh === undefined ? v === 0 : v === inh) delete g.rs[ctx][k]; else g.rs[ctx][k] = v; };
+  put('dx', dx); put('dy', dy);
+  if(!Object.keys(g.rs[ctx]).length) delete g.rs[ctx]; if(!Object.keys(g.rs).length) delete g.rs;
+  if(live){ project(ctx); }
+  A.refresh(true); A.commit();
+  return true;
+};
 const showV = v => Array.isArray(v) ? v.length + ' extra' : (v && typeof v === 'object') ? [v.x, v.y, v.b, v.c].join(' ') : (v === '' ? 'none' : String(v));
 /* inspector control(s) of each property, so the controls with an override at the active size can be marked */
 const FKEYS = {x:['x'], y:['y'], w:['w'], h:['h'], fs:['fs'], pad:['pad', 'padf'], opacity:['opacity'], rot:['rot'], color:['color'], fill:['fill'], bc:['bc'], bw:['bw'], bs:['bs'], br:['br'], lh:['lh'],
@@ -2726,7 +2778,7 @@ const FKEYS = {x:['x'], y:['y'], w:['w'], h:['h'], fs:['fs'], pad:['pad', 'padf'
 function markOverrides(n){
   const F = A.ui.INS && A.ui.INS.fields; if(!F) return; $$('.rs-ov').forEach(e => e.classList.remove('rs-ov'));
   const sec = $('#sec-shadows2'); if(sec) sec.classList.remove('rs-ov');
-  if(!n || R.ctx === 'base') return; const o = n.rs && n.rs[R.ctx]; if(!o) return;
+  if(!n || R.ctx === 'base' || n.children) return; const o = n.rs && n.rs[R.ctx]; if(!o) return;
   Object.keys(o).forEach(k => { if(k === 'shx'){ if(sec) sec.classList.add('rs-ov'); return; }
     (FKEYS[k] || []).forEach(key => { const f = F[key]; if(f && f.el) { const w = f.el.closest('.fld, .slider, .tgl, .color-fld') || f.el; w.classList.add('rs-ov'); } }); });
 }
@@ -2746,6 +2798,24 @@ function renderStrip(){
     d.innerHTML = h; host.prepend(d); markOverrides(n);
     $$('.rs-hide', d).forEach(b => b.onclick = () => R.setHide(n.id, b.dataset.lv, b.getAttribute('aria-pressed') !== 'true'));
     $$('.rs-chip', d).forEach(b => b.onclick = () => { if(b.dataset.all){ ['tablet', 'mobile'].forEach(bp => R.resetOverride(n.id, bp)); } else R.resetOverride(n.id, b.dataset.bp, b.dataset.p); });
+  } else if(f && f.node.children){
+    /* Step 4: group selected. Hide the whole subtree per size, shift it per size, reset its own overrides.
+       Hiding at every size is the layers-panel eye (visible flag), so only tablet/mobile get buttons here. */
+    const g = f.node;
+    h += '<div class="rs-row"><span>Hide group on</span>' + ['tablet', 'mobile'].map(k => { const on = !!(g.rs && g.rs[k] && g.rs[k].hid === true); return `<button class="rs-hide" data-lv="${k}" aria-pressed="${on}">${k === 'tablet' ? 'Tablet' : 'Mobile'}</button>`; }).join('') + '</div>';
+    if(R.ctx !== 'base'){
+      const dx = gEff(g, R.ctx, 'dx'), dy = gEff(g, R.ctx, 'dy');
+      h += '<div class="rs-row"><span>Shift group on ' + R.ctx + '</span><label class="rs-f">X <input id="rs-gdx" type="number" step="1" value="' + (dx || 0) + '" aria-label="Group shift X on ' + R.ctx + '"></label><label class="rs-f">Y <input id="rs-gdy" type="number" step="1" value="' + (dy || 0) + '" aria-label="Group shift Y on ' + R.ctx + '"></label></div>';
+    } else h += '<div class="rs-note">Pick Tablet or Mobile to shift or hide this group for that size. The layers eye hides it at every size.</div>';
+    const ov = R.overridesOf(g);
+    if(ov.length){ h += '<div class="rs-ov">' + ov.map(o => `<button class="rs-chip" data-bp="${A.escAttr(o.bp)}" data-p="${A.escAttr(o.prop)}" aria-label="Reset ${A.escAttr(o.bp)} ${A.escAttr(LBL[o.prop] || o.prop)} to inherited value" data-tip="Reset to inherited value">${A.esc(o.bp)} · ${A.esc(LBL[o.prop] || o.prop)}: ${A.esc(showV(o.value))} ✕</button>`).join('') + '<button class="rs-chip all" data-all="1">Reset all overrides</button></div>'; }
+    else h += '<div class="rs-note">No breakpoint overrides on this group.</div>';
+    d.innerHTML = h; host.prepend(d); markOverrides(null);
+    $$('.rs-hide', d).forEach(b => b.onclick = () => R.setHide(g.id, b.dataset.lv, b.getAttribute('aria-pressed') !== 'true'));
+    $$('.rs-chip', d).forEach(b => b.onclick = () => { if(b.dataset.all){ ['tablet', 'mobile'].forEach(bp => R.resetOverride(g.id, bp)); } else R.resetOverride(g.id, b.dataset.bp, b.dataset.p); });
+    const gx = $('#rs-gdx'), gy = $('#rs-gdy');
+    if(gx && gy){ const apply = () => R.setGroupShift(g.id, +gx.value, +gy.value); gx.addEventListener('change', apply); gy.addEventListener('change', apply);
+      [gx, gy].forEach(i => i.addEventListener('keydown', e => { e.stopPropagation(); if(e.key === 'Enter') i.blur(); })); }
   } else { d.innerHTML = h; host.prepend(d); markOverrides(null); }
 }
 R.renderStrip = renderStrip;

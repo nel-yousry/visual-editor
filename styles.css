@@ -588,6 +588,8 @@ body.cs-dragging iframe{pointer-events:none}
 .rs-note{margin:4px 0;line-height:1.4}
 .rs-row{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:6px 0}
 .rs-row span{margin-right:4px}
+.rs-f{display:flex;align-items:center;gap:4px}
+.rs-f input{width:60px;height:28px;background:var(--raise);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:0 6px;font:inherit}
 .rs-hide,.rs-chip{min-height:28px;padding:0 8px;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:6px;font:inherit;cursor:pointer}
 .rs-hide[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
 .rs-ov{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
