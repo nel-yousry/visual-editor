@@ -1,0 +1,73 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Phase 1 gap: assets. Real File objects go through A.importFiles (type check, empty, size cap, SVG sanitising, decode
+// check, dedupe by hash, unique names), then insert onto the canvas, usage counting, the delete rules (used asset is
+// HIDDEN and kept, unused asset is removed into the undo trash), restore through undo, and the IndexedDB copy.
+const R=[];const flush=()=>{const o=document.getElementById('out');if(o)o.textContent=JSON.stringify(R)};const ok=(name,pass,detail)=>{R.push({name,pass:!!pass,detail:pass?'':String(detail)});flush()};const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+window.addEventListener('error',e=>{R.push({name:'PAGE ERROR',pass:false,detail:String(e.message)});flush()});window.addEventListener('unhandledrejection',e=>{R.push({name:'UNHANDLED',pass:false,detail:String(e.reason&&e.reason.stack||e.reason)});flush()});
+const png=(w,h,color,name)=>new Promise(res=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.fillStyle=color;x.fillRect(0,0,w,h);c.toBlob(b=>res(new File([b],name,{type:'image/png'})),'image/png')});
+function idbHas(id){return new Promise(res=>{const rq=indexedDB.open('atelier-editor',1);rq.onsuccess=()=>{try{const db=rq.result;const names=[...db.objectStoreNames];const t=db.transaction(names[0],'readonly');const g=t.objectStore(names[0]).get(id);g.onsuccess=()=>res(!!g.result);g.onerror=()=>res(null)}catch(e){res(null)}};rq.onerror=()=>res(null)})}
+setTimeout(()=>{if(document.title!=='done'){R.push({name:'WATCHDOG: harness stalled after the last listed check',pass:false,detail:'stalled'});document.getElementById('out').textContent=JSON.stringify(R);}},60000);
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code&&W.A.idb);i++)await sleep(100);await sleep(1200);const A=W.A;
+ A.state={name:'as',artboard:{w:1000,h:700,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};A.sel=[];A.histReset();A.refresh(true);
+ ok('stage: booted',true);const base=A.assets.length;
+ // 1. upload a valid PNG
+ const f1=await png(300,200,'#cc3333','red-box.png');
+ ok('stage: png built ('+f1.size+' bytes)',true);const out1=await A.importFiles([f1]);
+ ok('valid PNG imports as one new asset',out1.length===1&&A.assets.length===base+1,J({out:out1.length,n:A.assets.length,base}));
+ const a1=out1[0];
+ ok('asset records size, type and a data source',a1&&a1.w===300&&a1.h===200&&a1.type==='image/png'&&/^data:image\/png/.test(a1.src),J(a1&&{w:a1.w,h:a1.h,t:a1.type}));
+ ok('asset got a safe export filename',a1&&/^red-box\.png$/.test(A.assetFile(a1)),a1&&A.assetFile(a1));
+ ok('asset is stored in IndexedDB',await idbHas(a1.id)===true,String(await idbHas(a1.id)));
+ // 2. dedupe by content
+ const f1b=await png(300,200,'#cc3333','same-pixels-other-name.png');
+ const out2=await A.importFiles([f1b]);
+ ok('identical image is deduplicated, not added twice',out2.length===1&&out2[0].id===a1.id&&A.assets.length===base+1,J({same:out2[0]&&out2[0].id===a1.id,n:A.assets.length}));
+ // 3. same name, different image: unique name
+ const f2=await png(120,120,'#2255cc','red-box.png');
+ const out3=await A.importFiles([f2]);
+ ok('different image with a taken name gets a unique name',out3.length===1&&out3[0].name!==a1.name,J(out3[0]&&out3[0].name));
+ const a2=out3[0];
+ ok('unique name also gives a unique export filename',a2&&A.assetFile(a2)!==A.assetFile(a1),J([a1&&A.assetFile(a1),a2&&A.assetFile(a2)]));
+ // 4. rejected files: wrong type, empty, corrupt
+ const nBefore=A.assets.length;
+ const bad1=new File(['hello'],'notes.txt',{type:'text/plain'});
+ const bad2=new File([],'empty.png',{type:'image/png'});
+ const bad3=new File(['this is not a png'],'broken.png',{type:'image/png'});
+ const outBad=await A.importFiles([bad1,bad2,bad3]);
+ ok('wrong type, empty and corrupt files are all rejected',outBad.length===0&&A.assets.length===nBefore,J({out:outBad.length,n:A.assets.length,nBefore}));
+ // 5. oversize cap
+ const big=new File([new Uint8Array(A.MAXBYTES+1)],'huge.png',{type:'image/png'});
+ const outBig=await A.importFiles([big]);
+ ok('file over the 10 MB cap is rejected',outBig.length===0,String(outBig.length));
+ // 6. SVG is sanitised: scripts and handlers are stripped
+ const svg=new File(['<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50" onload="alert(1)"><scr'+'ipt>alert(2)</scr'+'ipt><rect width="50" height="50" fill="red" onclick="alert(3)"/></svg>'],'icon.svg',{type:'image/svg+xml'});
+ const outSvg=await A.importFiles([svg]);
+ ok('SVG imports',outSvg.length===1,String(outSvg.length));
+ if(outSvg[0]){const dec=decodeURIComponent(escape(atob(outSvg[0].src.split(',')[1])));ok('SVG script tag and event handlers are stripped',!/<script/i.test(dec)&&!/onload|onclick/i.test(dec)&&/<rect/.test(dec),dec.slice(0,200));}
+ // 7. insert onto canvas + usage counting
+ const n1=A.insertAsset(a1,{x:300,y:300});
+ ok('insert creates an image element pointing at the asset',n1&&n1.type==='image'&&n1.src==='asset:'+a1.id,J(n1&&{t:n1.type,s:n1.src}));
+ ok('usage count sees the placed element',A.assetUses(a1.id)===1,String(A.assetUses(a1.id)));
+ A.insertAsset(a1,{x:500,y:300});
+ ok('two placements count as two uses',A.assetUses(a1.id)===2,String(A.assetUses(a1.id)));
+ // 8. delete a USED asset: hidden, kept, still renders
+ await A.deleteAssets([a1.id]);
+ ok('deleting a used asset hides it instead of removing it',!!A.assetById(a1.id)&&A.assetById(a1.id).hidden===true,J(A.assetById(a1.id)&&A.assetById(a1.id).hidden));
+ ok('the placed elements still resolve their image',A.assetById(a1.id)&&A.assetById(a1.id).src.length>20,'no src');
+ ok('hidden asset stays in IndexedDB',await idbHas(a1.id)===true,String(await idbHas(a1.id)));
+ // 9. delete an UNUSED asset: removed, goes to the undo trash, removed from IndexedDB
+ await A.deleteAssets([a2.id]);
+ ok('deleting an unused asset removes it from the library',!A.assetById(a2.id),'still there');
+ ok('unused delete is parked in the undo trash',A.assetTrash.has(a2.id),'not in trash');
+ ok('unused delete is removed from IndexedDB',await idbHas(a2.id)===false,String(await idbHas(a2.id)));
+ // 10. re-importing a hidden asset un-hides it (dedupe path)
+ const f1c=await png(300,200,'#cc3333','again.png');
+ const outRe=await A.importFiles([f1c]);
+ ok('re-importing a hidden asset un-hides and reuses it',outRe[0]&&outRe[0].id===a1.id&&!A.assetById(a1.id).hidden,J(outRe[0]&&{same:outRe[0].id===a1.id,hidden:A.assetById(a1.id).hidden}));
+ // 11. gc only removes hidden AND unused assets
+ await A.deleteAssets([a1.id]);await A.gcAssets();
+ ok('gc keeps a hidden asset that is still used',!!A.assetById(a1.id),'gone');
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
