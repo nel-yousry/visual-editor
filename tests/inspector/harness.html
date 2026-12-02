@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Phase 1 gap: inspector per-field tests. Drives the real inspector inputs (found by their aria-labels) and reads the
+// model back: position, size, rotation, fill, opacity, border colour/width/style, radius, blur, shadow fields, text
+// properties, and the documented limits (shadow has no spread and no inset).
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code);i++)await sleep(100);await sleep(1200);const A=W.A,D=W.document;
+ A.state={name:'insp',artboard:{w:1000,h:700,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};
+ const r=A.newNode('rect');r.x=100;r.y=100;r.w=200;r.h=120;r.fill='#3366cc';r.name='R';
+ const t=A.newNode('text');t.x=100;t.y=300;t.w=300;t.h=40;t.text='hello';t.fs=20;t.name='T';
+ A.state.root.push(r,t);A.sel=[];A.histReset();A.refresh(true);await sleep(200);
+ const fld=aria=>{const all=[...D.querySelectorAll('#inspector input,#inspector select')];const hit=x=>all.find(y=>y.getAttribute('aria-label')===x);
+  /* colour fields label their text input "<name> value" and the swatch "<name> picker" */return hit(aria)||hit(aria+' value')||hit(aria+' picker')||null};
+ const setv=async(aria,v)=>{const el=fld(aria);if(!el)return false;el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));await sleep(80);return true};
+ const n=id=>A.find(id).node;
+ A.select([r.id]);await sleep(250);
+ ok('inspector renders fields for a selection',!!fld('X position')&&!!fld('Width')&&!!fld('Fill color'),'missing fields');
+ // position and size
+ ok('X field exists and writes',await setv('X position',240)&&n(r.id).x===240,J(n(r.id).x));
+ ok('Y field writes',await setv('Y position',150)&&n(r.id).y===150,J(n(r.id).y));
+ ok('Width field writes',await setv('Width',260)&&n(r.id).w===260,J(n(r.id).w));
+ ok('Height field writes',await setv('Height',140)&&n(r.id).h===140,J(n(r.id).h));
+ ok('Rotation field writes',await setv('Rotation',30)&&Math.abs((n(r.id).rot||0)-30)<0.01,J(n(r.id).rot));
+ // appearance
+ ok('Fill colour writes',await setv('Fill color','#ff0000')&&/^#ff0000$/i.test(n(r.id).fill),J(n(r.id).fill));
+ ok('Opacity writes (100 scale -> 0..1 model)',await setv('Opacity',50)&&Math.abs(n(r.id).opacity-0.5)<0.01,J(n(r.id).opacity));
+ ok('Border width writes',await setv('Border width',4)&&n(r.id).bw===4,J(n(r.id).bw));
+ ok('Border colour writes',await setv('Border color','#00ff00')&&/^#00ff00$/i.test(n(r.id).bc),J(n(r.id).bc));
+ ok('Stroke style writes',await setv('Stroke style','dashed')&&n(r.id).bs==='dashed',J(n(r.id).bs));
+ ok('Border radius writes',await setv('Border radius',24)&&n(r.id).br===24,J(n(r.id).br));
+ ok('Blur writes',await setv('Blur',6)&&n(r.id).blur===6,J(n(r.id).blur));
+ // shadow fields
+ ok('Shadow X writes',await setv('Shadow X',5)&&n(r.id).sh.x===5,J(n(r.id).sh));
+ ok('Shadow Y writes',await setv('Shadow Y',7)&&n(r.id).sh.y===7,J(n(r.id).sh));
+ ok('Shadow blur writes',await setv('Shadow blur',12)&&n(r.id).sh.b===12,J(n(r.id).sh));
+ ok('Shadow colour writes',await setv('Shadow color','#112233')&&/^#112233$/i.test(n(r.id).sh.c),J(n(r.id).sh.c));
+ // documented limit: no spread / inset
+ ok('documented limit: shadow model has only x, y, blur and colour (no spread, no inset)',(()=>{const k=Object.keys(n(r.id).sh).sort().join(',');return k==='b,c,x,y'})(),J(Object.keys(n(r.id).sh)));
+ // text fields on a text layer
+ A.select([t.id]);await sleep(250);
+ ok('text layer shows a font-size field',!!fld('Font size')||!!fld('Size'),'no size field');
+ const fsAria=fld('Font size')?'Font size':(fld('Size')?'Size':null);
+ if(fsAria){ok('font size writes',await setv(fsAria,28)&&n(t.id).fs===28,J(n(t.id).fs));}
+ // undo restores the whole edit
+ A.select([r.id]);await sleep(200);const beforeX=n(r.id).x;await setv('X position',400);A.undo();await sleep(100);
+ ok('undo reverts an inspector edit',n(r.id).x!==400,J({x:n(r.id).x,was:400,beforeX}));
+ // inspector with nothing selected
+ A.select([]);await sleep(200);
+ ok('empty selection shows the "Nothing selected" state',!!D.getElementById('insp-empty'),'missing empty state');
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
