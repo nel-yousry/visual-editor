@@ -8,7 +8,7 @@ function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',
  const n=A.newNode('rect');n.x=100;n.y=100;A.state.root.push(n);const m=A.newNode('rect');m.x=400;m.y=100;A.state.root.push(m);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
 async function renderAt(html,vw){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
  await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type=rect]');return {fr,cs:fr.contentWindow.getComputedStyle(el)}}
-setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;const A=W.A,d=W.document;
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A,d=W.document;
  // old project (no shx) exports exactly like before
  {const id=build();const n=A.find(id).node;n.sh={x:0,y:24,b:60,c:'rgba(23,24,27,0.18)'};
   const css=A.exportParts().css;ok('old project: single shadow CSS unchanged',css.includes('box-shadow: 0px 24px 60px rgba(23,24,27,0.18);'),css.slice(0,400));

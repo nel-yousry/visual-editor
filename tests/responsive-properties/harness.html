@@ -41,7 +41,7 @@ const eqv=(a,b)=>J(a)===J(b);
 async function renderAt(html,vw,type){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
  await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type='+type+']');const cs=fr.contentWindow.getComputedStyle(el);return {fr,cs,el}}
 let W;
-setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;const A=W.A;
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A;
  for(const c of CASES){const N=(c.name||c.type+' '+c.prop);
   let id=build(c); const baseV=c.prop==='shx'?[]:c.base;
   // 1. tablet edit stays in tablet

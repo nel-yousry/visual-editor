@@ -52,6 +52,14 @@ Highlighting, line numbers, find/replace, format: DONE as features, NEEDS TESTIN
 ## Phase 7: Import/export
 HTML, CSS, JSON, assets zip, site bundle: DONE. PNG, JPG, SVG, PDF: NOT STARTED (needs a rendering approach, likely a library; owner approval needed before adding one).
 
+## Security (Phase 10 detail)
+Checked against the 20-item checklist on Dec 2, 2026. Full table and open items: `docs/SECURITY-CHECKLIST.md`.
+- DONE and verified: no secrets in files or git history, no `.env` or `.git` exposed live, HTTP redirects to HTTPS with HSTS, no cookies set by the app, upload and HTML/SVG sanitisers exist, previews are sandboxed, meta CSP `object-src 'none'; base-uri 'none'` added and tested.
+- Not possible on GitHub Pages: response headers (X-Frame-Options, nosniff, Referrer-Policy, a real CSP). Needs a proxy or another host.
+- Not checked: 2FA on NEL's accounts, "Enforce HTTPS" setting, unused JS code, legal cookie consent for AdSense.
+- Risk to fix later: the push token has scope `repo` for all repos (narrow it, delete at project end).
+- Static analysis and a deeper hostile-input test (fuzzing imports) are NOT STARTED.
+
 ## Phase 8 to 13 (summary)
 UX polish and accessibility review; device/browser matrix (Chrome desktop and headless only so far, Firefox/Safari/Android not run); security review (XSS sanitiser and URL checks exist from the Nov 29 audit; CSS colour checks extended in Step 2); performance measurement (not measured); final test matrix; release notes and rollback docs.
 

@@ -10,7 +10,7 @@ const state=(label,p)=>{const A=W.A,e=PRE[p];const bar=W.document.querySelector(
  ok(label+': viewport stays '+p+' (ctx '+e[2]+')',A.resp.ctx===e[2]&&A.state.artboard.w===e[0]&&A.state.artboard.h===e[1]&&A.state.vp&&A.state.vp.preset===p&&pressed===p,
   'ctx '+A.resp.ctx+' ab '+A.state.artboard.w+'x'+A.state.artboard.h+' vp '+J(A.state.vp)+' bar '+pressed)};
 const dsize=label=>{const c=W.A.canonState();ok(label+': design artboard still 1280x800 in canonical state',c.artboard.w===1280&&c.artboard.h===800,c.artboard.w+'x'+c.artboard.h)};
-setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;const A=W.A;
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A;
  // 1. edit at tablet, go to desktop, undo
  {const id=build();A.resp.setViewport('tablet');nd(id).x=300;A.commit();A.resp.setViewport('desktop');A.undo();
   state('tablet edit, desktop, undo','desktop');ok('...and the tablet edit really was undone',nd(id).x===100&&!A.canonState().root[0].rs,J(A.canonState().root[0]));dsize('1');
