@@ -1,6 +1,6 @@
 # Phase 7 Step 3: Editable Responsive Breakpoints
 
-Status: implemented on branch `step3-wip` (Dec 2, 2026). NOT on main/live. Waits for the owner's visual approval of Step 2, then his approval of this step. This file replaces the plan lost with the Nov 30 local work.
+Status: live on main since Dec 2, 2026 (owner approved Step 2 on his phone, then approved this deploy). Built on branch `step3-wip` first. This file replaces the plan lost with the Nov 30 local work.
 
 ## What it does
 The tablet and mobile breakpoint widths (the `max-width` values where overrides start applying) can be edited per project instead of being fixed at 1024 px and 640 px.

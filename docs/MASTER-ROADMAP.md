@@ -40,10 +40,10 @@ Status words: DONE, PARTIAL, NEEDS TESTING, NOT STARTED, DEFERRED, BLOCKED. No d
 | Step | Status | Notes |
 |---|---|---|
 | Step 1: viewport presets, export size rule | DONE (live in `7cc1605`) | `tests/viewport-export-size`, `tests/export-*` |
-| Step 2: more per-viewport properties | DONE locally, not approved by the owner visually | 14 properties: text color, background, border color/width/style, radius, rotation, line height, text align, image fit, crop X/Y, first shadow, extra shadows. Tests: `tests/responsive-properties`. Orange outline marks controls with an override at the active size. |
-| Step 2b: multiple box shadows | DONE locally, same caveat | Up to 7 shadows (first one is the old field). No spread, no inset, no reorder, single element only. `tests/multi-shadow` |
-| Step 2c: undo/viewport fix | DONE locally, same caveat | Undo no longer restores an old snapshot's viewport. |
-| Step 3: editable breakpoints | DONE on branch `step3-wip`, not on main; waits for Step 2 approval then its own approval | Tablet/mobile max-widths editable per project, safe limits (200..4000, tablet above mobile), reset to defaults, saved in the project, undoable, overrides survive. `tests/editable-breakpoints` (44). Design notes: `docs/STEP3-BREAKPOINTS.md` |
+| Step 2: more per-viewport properties | DONE (live Dec 2, approved by the owner on his phone) | 14 properties: text color, background, border color/width/style, radius, rotation, line height, text align, image fit, crop X/Y, first shadow, extra shadows. Tests: `tests/responsive-properties`. Orange outline marks controls with an override at the active size. |
+| Step 2b: multiple box shadows | DONE (live Dec 2, same approval) | Up to 7 shadows (first one is the old field). No spread, no inset, no reorder, single element only. `tests/multi-shadow` |
+| Step 2c: undo/viewport fix | DONE (live Dec 2, same approval) | Undo no longer restores an old snapshot's viewport. |
+| Step 3: editable breakpoints | DONE (live Dec 2, 2026) | Tablet/mobile max-widths editable per project, safe limits (200..4000, tablet above mobile), reset to defaults, saved in the project, undoable, overrides survive. `tests/editable-breakpoints` (44). Design notes: `docs/STEP3-BREAKPOINTS.md` |
 | Step 4: responsive groups | NOT STARTED | Inheritance and nested groups need design first |
 | Step 5: preview vs canvas parity | NOT STARTED | Rotation and custom viewport checks |
 | Step 6: import/export of unsupported CSS | PARTIAL | Colors become hex on import; `%` radius and px line-height are ignored on import without a warning |
@@ -84,4 +84,4 @@ Accounts, cloud storage, sync, templates and marketplace, selling designs, subsc
 - Large pages (600+ elements) may feel slow; not measured here.
 
 ## Decisions for the owner
-1. Approve Step 2 after trying it (visual approval). 2. Approve Step 3 only after that. 3. Approve any library for PNG/PDF export. 4. Decide when to deploy.
+1. Step 2 approved on his phone (Dec 2). 2. Step 3 approved for deploy (Dec 2). 3. Approve any library for PNG/PDF export. 4. Next steps now follow his standing rule: tested and sure goes live, unsure stays on a side branch.
