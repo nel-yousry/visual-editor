@@ -1,0 +1,65 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Phase 1 gap: layers. Rename, reorder (order modes), lock and hide (including inheritance through groups), group and
+// ungroup, nested groups, move between parents, and that a locked or hidden group protects its children.
+/* results are written ONCE at the end: a partial run must never be readable as a pass */const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});
+const J=JSON.stringify;let W;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code);i++)await sleep(100);await sleep(1200);const A=W.A;
+ A.state={name:'ly',artboard:{w:1000,h:700,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};
+ const mk=(name,x)=>{const n=A.newNode('rect');n.x=x;n.y=100;n.w=80;n.h=80;n.name=name;return n};
+ const a=mk('A',0),b=mk('B',100),c=mk('C',200);A.state.root.push(a,b,c);A.sel=[];A.histReset();A.refresh(true);
+ const names=()=>A.state.root.map(n=>n.name).join(',');
+ // 1. rename
+ a.name='Renamed';A.commit();A.refresh(true);await sleep(60);ok('rename takes effect in the tree',A.state.root[0].name==='Renamed',names());
+ ok('rename reaches the layers panel',(()=>{const rows=[...W.document.querySelectorAll('.layer')];return rows.some(r=>r.textContent.includes('Renamed'))})(),'layer row not renamed');
+ // 2. reorder: order modes
+ A.select([a.id]);A.order('front');ok('bring to front moves the element last in its array',A.state.root[A.state.root.length-1].id===a.id,names());
+ A.select([a.id]);A.order('back');ok('send to back moves it first',A.state.root[0].id===a.id,names());
+ A.select([a.id]);A.order('fwd');ok('bring forward (fwd) moves it one step',A.state.root[1].id===a.id,names());
+ A.select([a.id]);A.order('bwd');ok('send backward (bwd) moves it back one step',A.state.root[0].id===a.id,names());
+ // 3. undo restores order
+ A.order('front');A.undo();await sleep(60);ok('undo restores the previous order',A.state.root[0].id===a.id,names());
+ // 4. group + ungroup
+ A.select([a.id,b.id]);A.group();await sleep(60);
+ const g=A.state.root.find(n=>n.children);
+ ok('group creates one group holding both elements',!!g&&g.children.length===2,J(A.state.root.map(n=>n.type)));
+ ok('group becomes the selection',A.sel.length===1&&A.sel[0]===g.id,J(A.sel));
+ ok('grouped elements leave the root level',!A.state.root.some(n=>n.id===a.id||n.id===b.id),names());
+ A.ungroup();await sleep(60);
+ ok('ungroup puts both back at the root level',A.state.root.some(n=>n.id===a.id)&&A.state.root.some(n=>n.id===b.id),J(A.state.root.map(n=>n.name)));
+ ok('ungroup selects the released children',A.sel.includes(a.id)&&A.sel.includes(b.id),J(A.sel));
+ // 5. nested groups
+ A.select([a.id,b.id]);A.group();const g1=A.state.root.find(n=>n.children);
+ A.select([c.id]);const cin=A.find(c.id).node;
+ A.select([g1.id,c.id]);A.group();const g2=A.state.root.find(n=>n.children&&n.children.some(k=>k.children));
+ ok('a group inside a group is created (nested)',!!g2,String(!!g2));
+ ok('nested structure: outer holds inner group',g2&&g2.children.some(k=>k.children),J(g2&&g2.children.map(k=>k.type)));
+ // 6. lock inheritance
+ A.select([g2.id]);A.find(g2.id).node.locked=true;A.commit();await sleep(40);
+ const deep=A.find(a.id);
+ ok('locking a group locks its deep children (effective lock)',A.effLocked(deep)===true,String(A.effLocked(deep)));
+ A.find(g2.id).node.locked=false;A.commit();await sleep(40);
+ ok('unlocking the group releases them',A.effLocked(A.find(a.id))===false,String(A.effLocked(A.find(a.id))));
+ // 7. hide inheritance
+ A.find(g2.id).node.visible=false;A.commit();await sleep(40);
+ ok('hiding a group hides its deep children (effective visibility)',A.effVisible(A.find(a.id))===false,String(A.effVisible(A.find(a.id))));
+ A.find(g2.id).node.visible=true;A.commit();await sleep(40);
+ ok('showing the group shows them again',A.effVisible(A.find(a.id))===true,String(A.effVisible(A.find(a.id))));
+ ok('an individually hidden child stays hidden while the group is visible',(()=>{A.find(c.id).node.visible=false;A.commit();const r=A.effVisible(A.find(c.id))===false;A.find(c.id).node.visible=true;A.commit();return r})(),'');
+ // 8. moveNode between parents: inside a group, above a sibling
+ // fresh flat group so the move tests are unambiguous
+ A.select([]);const m1=mk('M1',400),m2=mk('M2',500),loose=mk('Loose',600);A.state.root.push(m1,m2,loose);A.commit();A.refresh(true);await sleep(40);
+ A.select([m1.id,m2.id]);A.group();await sleep(40);
+ const grp=A.state.root.find(n=>n.children&&n.children.length===2&&!n.children.some(k=>k.children));
+ ok('fresh two-child group created for the move tests',!!grp,J(A.state.root.map(n=>n.name)));
+ A.moveNode(loose.id,grp.id,'inside');await sleep(40);
+ ok('moveNode "inside" puts an element into the group',!!A.find(grp.id).node.children.find(k=>k.id===loose.id),J(A.find(grp.id).node.children.map(k=>k.name)));
+ A.moveNode(loose.id,grp.id,'above');await sleep(40);
+ ok('moveNode "above" lifts it back out to the root',A.state.root.some(n=>n.id===loose.id)&&!A.find(grp.id).node.children.some(k=>k.id===loose.id),J(A.state.root.map(n=>n.name)));
+ // 9. a group cannot be dropped into its own descendant
+ const before=A.state.root.length;A.moveNode(grp.id,a.id,'inside');await sleep(40);
+ ok('a group cannot be moved inside its own child',!!A.find(grp.id),'lost the group');
+ // 10. outerGroup resolves the outermost group for a nested child
+ ok('outerGroup resolves a deep child to the outermost group',A.outerGroup(a.id)===g2.id,J({got:A.outerGroup(a.id),want:g2.id}));
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

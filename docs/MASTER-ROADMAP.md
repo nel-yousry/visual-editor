@@ -16,7 +16,7 @@ Status words: DONE, PARTIAL, NEEDS TESTING, NOT STARTED, DEFERRED, BLOCKED. No d
 |---|---|---|---|---|
 | Canvas: select, move, resize, rotate, zoom, pan, guides | TESTED (desktop, synthetic pointers) | `tests/canvas-interaction` (22). Not tested: pinch/multi-touch, other handles, snapping/guides, nested-group moves. Real-phone check left to the owner. | Low | Real phone check |
 | Multi-select, align, distribute | TESTED | Marquee, shift+click, multi move, align left, distribute horizontally in `tests/canvas-interaction`. Other align modes and vertical distribute untested | Low | Extend the suite |
-| Layers: rename, reorder, lock, hide, groups | NEEDS TESTING | Groups have no rotation (known limit) | Low | Scripted tests |
+| Layers: rename, reorder, lock, hide, groups | TESTED | `tests/layers` (24): rename, front/back/fwd/bwd, lock and hide inheritance, group/ungroup, nested groups, moves between parents. Not covered: drag-to-reorder in the panel. Group rotation is still a known limit | Low | Extend the suite |
 | Inspector (position, fill, border, radius, shadow, typography) | PARTIAL | Shadow has no spread or inset | Low | Per-field tests |
 | Assets (IndexedDB upload, replace, crop) | TESTED (upload, dedupe, delete rules, SVG sanitising) | `tests/assets` (24). Replace, crop, folders, tags and thumbnails not covered. Small buttons on mobile. One intermittent SVG-decode stall seen at 412px, see `docs/PHASE1-ASSETS.md` | Low | Extend the suite |
 | Undo/redo | DONE for design edits (tested, incl. viewport fix) | 600-element timing not re-measured | Medium | `tests/undo-viewport` |
