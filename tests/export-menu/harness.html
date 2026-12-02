@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1250px;height:850px"></iframe><pre id="out">running</pre><script>
+// Clicks the real Export button, reads the real menu, clicks each image entry, and captures what A.download receives.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.rasterBlob);i++)await sleep(100);await sleep(1200);const A=W.A,D=W.document;
+ A.state={name:'Menu Test',artboard:{w:400,h:300,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};
+ const r=A.newNode('rect');r.x=20;r.y=20;r.w=200;r.h=120;r.fill='#ff0000';A.state.root.push(r);A.sel=[];A.histReset();A.refresh(true);await sleep(150);
+ const got=[];const orig=A.download;A.download=(name,data,mime)=>{got.push({name,mime,size:data&&(data.size||data.length)||0,isBlob:data instanceof W.Blob});};
+ const open=async()=>{D.getElementById('btn-export').click();await sleep(150);return [...D.querySelectorAll('#menu .mi')]};
+ let items=await open();const labels=items.map(i=>i.textContent.trim());
+ ok('Export button opens the menu',!D.getElementById('menu').hidden&&items.length>0,J(labels));
+ ok('menu lists PNG, JPG and SVG entries',['PNG image (2x)','JPG image (2x)','SVG image'].every(l=>labels.includes(l)),J(labels));
+ ok('existing entries are still there (Complete HTML, CSS file)',labels.some(l=>/Complete HTML/.test(l))&&labels.some(l=>/CSS file/.test(l)),J(labels));
+ ok('image entries render an icon',items.filter(i=>/PNG|JPG|SVG/.test(i.textContent)).every(i=>i.querySelector('svg')),'icon missing');
+ const clickItem=async(label)=>{const its=await open();const it=its.find(i=>i.textContent.trim()===label);if(!it)return false;it.click();for(let i=0;i<60&&!got.some(g=>g.name.endsWith(label.startsWith('PNG')?'.png':label.startsWith('JPG')?'.jpg':'.svg'));i++)await sleep(100);return true};
+ await clickItem('PNG image (2x)');const gp=got.find(g=>g.name.endsWith('.png'));
+ ok('PNG entry downloads menu-test.png as image/png',!!gp&&gp.name==='menu-test.png'&&gp.mime==='image/png'&&gp.isBlob&&gp.size>1000,J(gp));
+ await clickItem('JPG image (2x)');const gj=got.find(g=>g.name.endsWith('.jpg'));
+ ok('JPG entry downloads menu-test.jpg as image/jpeg',!!gj&&gj.name==='menu-test.jpg'&&gj.mime==='image/jpeg'&&gj.size>500,J(gj));
+ await clickItem('SVG image');const gs=got.find(g=>g.name.endsWith('.svg'));
+ ok('SVG entry downloads menu-test.svg as image/svg+xml',!!gs&&gs.name==='menu-test.svg'&&gs.mime==='image/svg+xml'&&gs.size>200,J(gs));
+ ok('menu closes after choosing an entry',D.getElementById('menu').hidden===true,String(D.getElementById('menu').hidden));
+ // empty canvas guard through the menu
+ A.state.root=[];A.refresh(true);await sleep(100);got.length=0;await clickItem('PNG image (2x)');await sleep(600);
+ ok('empty canvas: the PNG entry downloads nothing',got.length===0,J(got));
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
