@@ -10,8 +10,8 @@ SVG root, artboard size, foreignObject, element markup, stylesheet, scale doubli
 
 ## Known limits (stated, not hidden)
 - The raster is the DESKTOP layout. Breakpoint views are not exported as separate images.
-- Web fonts are not embedded, so text uses whatever font the viewing browser resolves. System and generic fonts render faithfully; a font that only exists on a remote host may fall back.
-- Remote images (a URL, not an uploaded asset) are not embedded and can drop out of the raster, because browsers refuse to draw external resources inside an SVG image. Uploaded assets are embedded and work.
+- Web fonts are not embedded (confirmed by the code: nothing fetches or inlines font files). Text therefore uses whatever font the browser resolves. NOT TESTED: how a missing font looks in the raster.
+- Remote images (a URL, not an uploaded asset) are not embedded by `embedAssets`. Browsers normally refuse to load external resources inside an SVG drawn to a canvas, so they are expected to drop out. NOT TESTED here. Uploaded assets are embedded; the pixel probe covers shapes, not images.
 - The SVG file is a foreignObject SVG: it displays correctly in browsers, but editors such as Illustrator or Inkscape may not render it. It is not a vector re-drawing of the shapes.
 - Only Chrome was available to test. The pixel probe was verified there; Firefox and Safari are untested.
 - PDF is not done. See the roadmap.
