@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><body><img src="/hold" alt="" style="position:absolute;width:1px;height:1px;opacity:0"><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Step 7: large-project timing. The roadmap carries "600+ elements may feel slow; not measured". This suite builds a
+// 600-element project (flat rects, grouped rects, texts) and times the operations a user feels: full render, undo
+// snapshot + undo/redo, export, standalone HTML, code import (parse of the exported doc), and breakpoint switches.
+// Thresholds are deliberately generous (this catches pathological regressions, not millisecond noise); measured
+// values are in the check names so the report shows the real numbers.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const T=async(label,limit,fn)=>{const t0=performance.now();const out=await fn();const ms=Math.round(performance.now()-t0);ok(label+' ('+ms+'ms, limit '+limit+'ms)',ms<limit,'took '+ms+'ms');return out};
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code&&W.A.code.parse);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1200));const A=W.A;
+ const NODES=600;
+ // build: 300 flat rects, 200 grouped rects (20 groups of 10), 100 texts
+ const root=[];
+ for(let i=0;i<300;i++){const n=A.newNode('rect');n.x=(i%30)*40;n.y=Math.floor(i/30)*40;n.w=30;n.h=30;n.fill='#3a5ccc';n.br=6;n.sh={x:2,y:2,b:6,c:'rgba(0,0,0,0.3)'};root.push(n);}
+ for(let g=0;g<20;g++){const kids=[];for(let k=0;k<10;k++){const n=A.newNode('rect');n.x=g*120+k*8;n.y=500+k*6;n.w=40;n.h=40;n.fill='#cc5a3a';kids.push(n);}const grp=A.newGroup(kids,'G'+(g+1));root.push(grp);}
+ for(let i=0;i<100;i++){const n=A.newNode('text');n.x=(i%20)*60;n.y=900+Math.floor(i/20)*50;n.w=200;n.h=30;n.text='Label '+(i+1);n.fs=16;n.lh=1.4;root.push(n);}
+ // responsive overrides on a slice so breakpoint switches do real work
+ let cnt=0;const walk=a=>a.forEach(n=>{if(n.children){walk(n.children);return;}if(cnt<150&&(cnt++%3===0)){n.rs={tablet:{x:n.x+15,opacity:0.8},mobile:{x:n.x-10,hid:cnt%2===0}};}});
+ A.state={name:'big',artboard:{w:1600,h:1400,bg:'#ffffff',name:'Artboard'},canvasBg:'',root};A.sel=[];walk(root); /* rs set before first render */
+ const countNodes=a=>a.reduce((s,n)=>s+(n.children?countNodes(n.children):1),0);
+ ok('project has 600 elements',countNodes(A.state.root)===NODES,String(countNodes(A.state.root)));
+ A.histReset();A.resp.onLoad();
+ await T('full render of 600 elements',3000,async()=>{A.refresh(true);});
+ await T('undo snapshot (commit)',1000,async()=>{A.commit();});
+ const snapInfo=await T('state serialize (JSON snapshot)',1000,async()=>{const s=A.snapshot();return s.length;});
+ ok('snapshot size is reasonable for storage (< 8 MB)',snapInfo<8*1024*1024,(snapInfo/1048576).toFixed(2)+' MB');
+ await T('undo across 600 elements',1500,async()=>{A.undo();});
+ await T('redo across 600 elements',1500,async()=>{A.redo();});
+ const parts=await T('export HTML+CSS of 600 elements',2000,async()=>A.exportParts());
+ ok('export produced one rule set per element',(parts.css.match(/\.e-/g)||[]).length>=NODES,String((parts.css.match(/\.e-/g)||[]).length));
+ await T('standalone HTML (inline doc + assets)',3000,async()=>A.standaloneHTML());
+ await T('breakpoint switch desktop -> tablet',1500,async()=>{A.resp.setViewport('tablet');});
+ await T('breakpoint switch tablet -> mobile',1500,async()=>{A.resp.setViewport('mobile');});
+ await T('breakpoint switch mobile -> desktop',1500,async()=>{A.resp.setViewport('desktop');});
+ const res=await T('code import (parse exported 600-element doc)',15000,async()=>A.code.parse(parts.html,parts.css));
+ ok('import round-trips all 600 elements',countNodes(res.root)===NODES,String(countNodes(res.root)));
+ ok('import keeps the breakpoint overrides',res.root.some(n=>n.children?n.children.some(k=>k.rs&&k.rs.tablet):n.rs&&n.rs.tablet),'no rs on import');
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done';fetch('/release').catch(()=>{})},2500);
+</script>

@@ -9,7 +9,8 @@ T="$(mktemp -d)"; cp "$ROOT/index.html" "$ROOT/styles.css" "$T/"; cp "$SCRIPT" "
 (cd "$T" && python3 -m http.server "$PORT" >/dev/null 2>&1) & SRV=$!
 trap 'kill $SRV 2>/dev/null; rm -rf "$T"' EXIT; sleep 1
 echo "script: $SCRIPT  sha256: $(sha256sum "$SCRIPT" | cut -d' ' -f1)  window: ${WIDTH:-1300}x${HEIGHT:-900}"
-"$CHROME" --headless --no-sandbox --disable-gpu --window-size=${WIDTH:-1300},${HEIGHT:-900} --virtual-time-budget=120000 --dump-dom \
+VTBARG="--virtual-time-budget=${VTB:-120000}"; if [ "${VTB:-120000}" = "0" ]; then VTBARG=""; fi
+"$CHROME" --headless --no-sandbox --disable-gpu --window-size=${WIDTH:-1300},${HEIGHT:-900} $VTBARG --dump-dom \
   "http://localhost:$PORT/tests/$NAME/harness.html" 2>/dev/null | grep -o '<pre id="out">.*</pre>' | sed 's/<[^>]*>//g;s/&quot;/"/g;s/&amp;/\&/g;s/&lt;/</g;s/&gt;/>/g' > "$T/res.json"
 python3 - "$T/res.json" <<'P'
 import json,sys
