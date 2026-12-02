@@ -31,7 +31,7 @@ Status words: DONE, PARTIAL, NEEDS TESTING, NOT STARTED, DEFERRED, BLOCKED. No d
 | Step 2: more per-viewport properties | DONE locally, not approved by the owner visually | 14 properties: text color, background, border color/width/style, radius, rotation, line height, text align, image fit, crop X/Y, first shadow, extra shadows. Tests: `tests/responsive-properties`. Orange outline marks controls with an override at the active size. |
 | Step 2b: multiple box shadows | DONE locally, same caveat | Up to 7 shadows (first one is the old field). No spread, no inset, no reorder, single element only. `tests/multi-shadow` |
 | Step 2c: undo/viewport fix | DONE locally, same caveat | Undo no longer restores an old snapshot's viewport. |
-| Step 3: editable breakpoints | NOT STARTED, waits for Step 2 approval | Safe limits, no overlap, reset, saved in project |
+| Step 3: editable breakpoints | DONE on branch `step3-wip`, not on main; waits for Step 2 approval then its own approval | Tablet/mobile max-widths editable per project, safe limits (200..4000, tablet above mobile), reset to defaults, saved in the project, undoable, overrides survive. `tests/editable-breakpoints` (44). Design notes: `docs/STEP3-BREAKPOINTS.md` |
 | Step 4: responsive groups | NOT STARTED | Inheritance and nested groups need design first |
 | Step 5: preview vs canvas parity | NOT STARTED | Rotation and custom viewport checks |
 | Step 6: import/export of unsupported CSS | PARTIAL | Colors become hex on import; `%` radius and px line-height are ignored on import without a warning |

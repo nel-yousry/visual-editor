@@ -1,0 +1,95 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Step 3: editable responsive breakpoints. The tablet/mobile max-width values (defaults 1024/640) can be edited per
+// project. Covers: validation and safe limits, no overlap, reset to defaults (stored by absence), persistence in the
+// project JSON, untrusted-data cleaning, export @media widths, context re-projection when the current preview width
+// changes meaning, undo/redo, survival of existing overrides, and the viewport-bar editor UI.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode('rect');n.x=100;n.y=100;n.w=200;n.h=100;A.state.root.push(n);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+const nd=id=>W.A.find(id).node;
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A;
+ // 1. defaults: nothing stored, defaults apply
+ {build();ok('defaults: no bps stored in a fresh project',A.state.bps===undefined,J(A.state.bps));
+  const b=A.resp.bps();ok('defaults: tablet 1024, mobile 640',b.tablet===1024&&b.mobile===640,J(b));}
+ // 2. set valid values
+ {const id=build();const r=A.resp.setBreakpoints(900,500);
+  ok('set 900/500: accepted',r===true,String(r));ok('set 900/500: stored in the project',A.state.bps&&A.state.bps.tablet===900&&A.state.bps.mobile===500,J(A.state.bps));
+  const b=A.resp.bps();ok('set 900/500: bps() reflects them',b.tablet===900&&b.mobile===500,J(b));}
+ // 3. overlap is clamped, never inverted
+ {build();A.resp.setBreakpoints(400,600);const b=A.resp.bps();
+  ok('overlap 400/600: tablet forced above mobile',b.mobile===600&&b.tablet===601,J(b));}
+ // 4. range limits
+ {build();A.resp.setBreakpoints(99999,5);const b=A.resp.bps();
+  ok('range 99999/5: clamped into 200..4000',b.mobile===200&&b.tablet===4000,J(b));}
+ // 5. junk input rejected, nothing changes
+ {build();const before=J(A.resp.bps());const r=A.resp.setBreakpoints('abc',{},);
+  ok('junk input: rejected',r===false,String(r));ok('junk input: values unchanged',J(A.resp.bps())===before,J(A.resp.bps()));}
+ // 6. reset to defaults removes the stored values
+ {build();A.resp.setBreakpoints(900,500);A.resp.resetBreakpoints();
+  ok('reset: stored values removed (defaults live by absence)',A.state.bps===undefined,J(A.state.bps));
+  const b=A.resp.bps();ok('reset: defaults apply again',b.tablet===1024&&b.mobile===640,J(b));}
+ // 7. setting the defaults explicitly also stores nothing
+ {build();A.resp.setBreakpoints(800,500);A.resp.setBreakpoints(1024,640);
+  ok('set defaults explicitly: stored values removed',A.state.bps===undefined,J(A.state.bps));}
+ // 8. export @media uses the edited widths
+ {const id=build();A.resp.setViewport('tablet');nd(id).x=300;A.commit();A.resp.setBreakpoints(900,500);
+  const css=A.exportParts().css;
+  ok('export: tablet rule uses the edited 900px',css.indexOf('@media (max-width: 900px)')!==-1,(css.match(/@media \(max-width: \d+px\)/g)||[]).join(','));
+  ok('export: no rule at the old 1024px',css.indexOf('@media (max-width: 1024px)')===-1,(css.match(/@media \(max-width: \d+px\)/g)||[]).join(','));
+  A.resp.resetBreakpoints();const css2=A.exportParts().css;
+  ok('export after reset: back to 1024px',css2.indexOf('@media (max-width: 1024px)')!==-1,(css2.match(/@media \(max-width: \d+px\)/g)||[]).join(','));}
+ // 9. ctxFor follows the edited widths
+ {build();A.resp.setBreakpoints(900,500);const f=A.resp.ctxForWidth;
+  ok('ctxFor with 900/500: 950 base, 800 tablet, 450 mobile',f(950)==='base'&&f(800)==='tablet'&&f(450)==='mobile',[f(950),f(800),f(450)].join(','));}
+ // 10. changing breakpoints re-maps the CURRENT preview width and re-projects
+ {const id=build();A.resp.setViewport('tablet');nd(id).x=300;A.commit();
+  ok('before: 768px preview is tablet ctx',A.resp.ctx==='tablet',A.resp.ctx);
+  A.resp.setBreakpoints(700,500);
+  ok('tablet bp 700: 768px preview becomes base ctx',A.resp.ctx==='base',A.resp.ctx);
+  ok('tablet bp 700: node shows the base value',nd(id).x===100,nd(id).x);
+  ok('tablet bp 700: the override survives in canonical data',A.canonState().root[0].rs&&A.canonState().root[0].rs.tablet&&A.canonState().root[0].rs.tablet.x===300,J(A.canonState().root[0].rs));
+  ok('tablet bp 700: preview width unchanged at 768',A.state.artboard.w===768&&A.state.vp.preset==='tablet',A.state.artboard.w+' '+J(A.state.vp));
+  A.resp.setBreakpoints(1024,640);
+  ok('back to defaults: 768px is tablet ctx again',A.resp.ctx==='tablet',A.resp.ctx);
+  ok('back to defaults: node shows the override again',nd(id).x===300,nd(id).x);}
+ // 11. project JSON round trip keeps the values
+ {build();A.resp.setBreakpoints(900,500);
+  const saved=J(A.canonState());const loaded=A.normalizeState(JSON.parse(saved));
+  ok('save/load: bps survive the round trip',loaded.bps&&loaded.bps.tablet===900&&loaded.bps.mobile===500,J(loaded.bps));}
+ // 12. untrusted project data
+ {const clean=p=>A.normalizeState(p).bps;
+  ok('untrusted: non-numbers dropped',clean({name:'t',artboard:{w:1280,h:800},root:[],bps:{tablet:'x',mobile:640}})===undefined,'');
+  ok('untrusted: inverted order dropped',clean({name:'t',artboard:{w:1280,h:800},root:[],bps:{tablet:500,mobile:900}})===undefined,'');
+  ok('untrusted: array dropped',clean({name:'t',artboard:{w:1280,h:800},root:[],bps:[900,500]})===undefined,'');
+  ok('untrusted: out-of-range dropped',clean({name:'t',artboard:{w:1280,h:800},root:[],bps:{tablet:99999,mobile:640}})===undefined,'');
+  const good=clean({name:'t',artboard:{w:1280,h:800},root:[],bps:{tablet:900.4,mobile:500.6}});
+  ok('untrusted: valid values kept and rounded',good&&good.tablet===900&&good.mobile===501,J(good));}
+ // 13. undo/redo restores the values AND the editing context follows them
+ {const id=build();A.resp.setViewport('tablet');A.resp.setBreakpoints(700,500);
+  ok('setup: base ctx at 768px with bp 700',A.resp.ctx==='base',A.resp.ctx);
+  A.undo();
+  ok('undo: breakpoints restored to defaults',A.resp.bps().tablet===1024&&A.resp.bps().mobile===640,J(A.resp.bps()));
+  ok('undo: 768px viewport kept, ctx follows restored breakpoints (tablet)',A.resp.ctx==='tablet'&&A.state.artboard.w===768,A.resp.ctx+' '+A.state.artboard.w);
+  A.redo();
+  ok('redo: breakpoints re-applied',A.resp.bps().tablet===700&&A.resp.bps().mobile===500,J(A.resp.bps()));
+  ok('redo: ctx follows again (base at 768px)',A.resp.ctx==='base',A.resp.ctx);}
+ // 14. breakpoint change is one undo step, edits around it stay intact
+ {const id=build();nd(id).x=111;A.commit();A.resp.setBreakpoints(900,500);nd(id).x=222;A.commit();
+  A.undo();ok('undo 1: later edit reverted, breakpoints kept',nd(id).x===111&&A.resp.bps().tablet===900,nd(id).x+' '+J(A.resp.bps()));
+  A.undo();ok('undo 2: breakpoint change reverted',A.resp.bps().tablet===1024,J(A.resp.bps()));
+  A.undo();ok('undo 3: first edit reverted',nd(id).x===100,nd(id).x);}
+ // 15. viewport-bar editor UI
+ {build();const doc=W.document;const btn=doc.querySelector('#vp-bps');
+  ok('UI: Breakpoints button exists',!!btn,'');
+  btn.click();const panel=doc.querySelector('#bp-panel');
+  ok('UI: panel opens',panel&&!panel.hidden,'');
+  ok('UI: inputs show the current values',doc.querySelector('#bp-tablet').value==='1024'&&doc.querySelector('#bp-mobile').value==='640',doc.querySelector('#bp-tablet').value+'/'+doc.querySelector('#bp-mobile').value);
+  doc.querySelector('#bp-tablet').value='900';doc.querySelector('#bp-mobile').value='500';doc.querySelector('#bp-apply').click();
+  ok('UI: apply stores the values',A.state.bps&&A.state.bps.tablet===900&&A.state.bps.mobile===500,J(A.state.bps));
+  ok('UI: button marks custom values',btn.dataset.custom==='true'&&btn.textContent.indexOf('900/500')!==-1,btn.textContent);
+  doc.querySelector('#bp-reset').click();
+  ok('UI: reset defaults restores 1024/640 and clears the mark',A.state.bps===undefined&&btn.dataset.custom==='false',btn.dataset.custom);
+  doc.querySelector('#bp-close').click();ok('UI: panel closes',panel.hidden,'');}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

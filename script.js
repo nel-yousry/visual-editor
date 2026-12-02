@@ -2425,6 +2425,16 @@ const cl = v => (v && typeof v === 'object') ? JSON.parse(JSON.stringify(v)) : v
 const eq = (a, b) => (a && typeof a === 'object') || (b && typeof b === 'object') ? JSON.stringify(a) === JSON.stringify(b) : a === b;
 const PRESETS = {desktop:{label:'Desktop', w:null, h:null}, laptop:{label:'Laptop', w:1366, h:768}, tablet:{label:'Tablet', w:768, h:1024}, mobile:{label:'Mobile', w:390, h:844}, custom:{label:'Custom'}};
 const DEF_BP = {tablet:1024, mobile:640};
+/* Step 3: editable breakpoints. Safe limits keep the values inside the viewport width range (200..4000) and ordered
+   (tablet strictly above mobile) so the max-width cascade can never invert. */
+const BP_MIN = 200, BP_MAX = 4000;
+const cleanBps = (t, m) => {
+  t = Math.round(+t); m = Math.round(+m);
+  if(!isFinite(t) && !isFinite(m)) return null;
+  const cur = bps(); if(!isFinite(t)) t = cur.tablet; if(!isFinite(m)) m = cur.mobile;
+  m = A.clamp(m, BP_MIN, BP_MAX - 1); t = A.clamp(t, m + 1, BP_MAX);
+  return {tablet:t, mobile:m};
+};
 const R = A.resp = {ctx:'base', preset:'desktop', zoomMode:'fit'};
 let proj = null;   /* Map id -> {P:{prop:effective}, B:{prop:base}} while a breakpoint is projected */
 let baseAb = null;
@@ -2448,11 +2458,13 @@ A.normalizeState = function(p){
   A.walk(st.root, n => { if(n.rs !== undefined){ const c = A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; }
     if(n.shx !== undefined){ const x = cleanShx(n.shx); if(x.length) n.shx = x; else delete n.shx; } });
   if(st.vp && typeof st.vp === 'object'){ const v = st.vp, ok = k => typeof v[k] === 'number' && isFinite(v[k]) && v[k] >= 1 && v[k] <= 20000; if(!['desktop', 'laptop', 'tablet', 'mobile', 'custom'].includes(v.preset)) v.preset = 'desktop'; ['w', 'h', 'dw', 'dh'].forEach(k => { if(!ok(k)) delete v[k]; }); } else if(st.vp !== undefined) delete st.vp;
-  if(st.bps !== undefined){ const b = st.bps; if(!b || typeof b !== 'object' || !(isFinite(+b.tablet) && isFinite(+b.mobile))) delete st.bps; }
+  if(st.bps !== undefined){ const b = st.bps; const t = b && +b.tablet, m = b && +b.mobile;
+    if(!b || typeof b !== 'object' || Array.isArray(b) || !isFinite(t) || !isFinite(m) || m < 200 || t > 4000 || m >= t) delete st.bps;
+    else st.bps = {tablet:Math.round(t), mobile:Math.round(m)}; }
   return st;
 };
 const bps = () => { const b = (A.state && A.state.bps) || {}; const t = +b.tablet || DEF_BP.tablet, m = +b.mobile || DEF_BP.mobile; return {tablet:Math.max(t, m + 1), mobile:Math.min(m, t - 1)}; };
-R.bps = bps;
+R.bps = bps; R.DEF_BP = DEF_BP; R.BP_MIN = BP_MIN; R.BP_MAX = BP_MAX;
 const chain = ctx => ctx === 'mobile' ? ['tablet', 'mobile'] : ctx === 'tablet' ? ['tablet'] : [];
 const leaves = (nodes, fn) => nodes.forEach(n => { if(n.children) leaves(n.children, fn); else { fn(n); if(n.kids) leaves(n.kids, fn); } });
 const hasProp = (n, p) => p === 'shx' || n[p] !== undefined;
@@ -2509,8 +2521,11 @@ A.commit = function(){ if(proj){ resync(); } return origCommit.apply(this, argum
 const origLoad = A.loadSnap;
 A.loadSnap = function(){
   /* Undo/redo restores the DESIGN, not the viewport: the viewport the user is looking at stays (an old snapshot carries the viewport it was taken in) */
-  const keep = A.state && A.state.vp ? cl(A.state.vp) : undefined, cur = R.want || 'base';
+  const keep = A.state && A.state.vp ? cl(A.state.vp) : undefined;
   proj = null; R.ctx = 'base'; origLoad.apply(this, arguments);
+  /* The viewport (size + preset) stays; the editing context follows the restored state's breakpoints, which an undo
+     of a breakpoint change may have moved. With unchanged breakpoints this is the same context as before. */
+  const cur = keep && keep.w ? ctxFor(keep.w) : (R.want || 'base');
   if(keep) A.state.vp = keep; else delete A.state.vp;
   if(cur === 'base' && keep && keep.w && keep.dw && keep.w !== keep.dw){ A.state.artboard.w = keep.w; A.state.artboard.h = keep.h; }
   if(cur !== 'base'){ R.want = cur; project(cur); A.refresh(true); } else { R.want = 'base'; }
@@ -2608,6 +2623,26 @@ R.setViewport = function(preset, w, h){
   A.sel = A.sel.filter(id => A.find(id));
   A.refresh(true); A.fit(); updateBar(); if(!R.loading) A.dirty(); return true;
 };
+/* Step 3: change the tablet/mobile breakpoint widths. Overrides are keyed by name (tablet/mobile), not by width, so they
+   survive a change; only the widths where they apply move. Defaults are stored by absence, keeping old projects clean. */
+R.setBreakpoints = function(t, m){
+  if(A.mode === 'code' && A.code && A.code.leave) return false;
+  const c = cleanBps(t, m); if(!c) return false;
+  const cur = bps(); if(c.tablet === cur.tablet && c.mobile === cur.mobile) return true;
+  const vp = A.state.vp || {}; const base0 = proj ? baseAb : A.state.artboard;
+  const dw = vp.dw || base0.w, dh = vp.dh || base0.h;
+  const nw = vp.w || base0.w, nh = vp.h || base0.h;
+  if(proj){ settle(A.state); proj = null; }
+  if(c.tablet === DEF_BP.tablet && c.mobile === DEF_BP.mobile) delete A.state.bps; else A.state.bps = {tablet:c.tablet, mobile:c.mobile};
+  const ctx = ctxFor(nw);
+  A.state.vp = Object.assign({}, vp, {preset:vp.preset || R.preset || 'desktop', w:nw, h:nh, dw, dh});
+  R.want = ctx;
+  if(ctx === 'base'){ R.ctx = 'base'; A.state.artboard.w = nw; A.state.artboard.h = nh; baseAb = null; }
+  else { A.state.artboard.w = dw; A.state.artboard.h = dh; project(ctx); A.state.artboard.w = nw; A.state.artboard.h = nh; }
+  A.refresh(true); updateBar(); A.commit();
+  return true;
+};
+R.resetBreakpoints = function(){ return R.setBreakpoints(DEF_BP.tablet, DEF_BP.mobile); };
 R.onLoad = function(){ R.loading = true; try{ R.onLoad0(); } finally { R.loading = false; } };
 R.onLoad0 = function(){ proj = null; R.ctx = 'base'; const v = A.state.vp; if(v && v.preset && v.preset !== 'desktop' && v.w){ R.setViewport(v.preset, v.w, v.h); } else { R.preset = 'desktop'; updateBar(); } };
 R.zoomPct = () => Math.round(A.view.zoom * 100);
@@ -2620,10 +2655,25 @@ function buildBar(){
     ['desktop', 'laptop', 'tablet', 'mobile', 'custom'].map(k => `<button class="vp-b" data-vp="${k}" aria-pressed="false" data-tip="${PRESETS[k].label}">${PRESETS[k].label}</button>`).join('') + '</div>' +
     '<label class="vp-f">W <input id="vp-w" type="number" min="200" max="4000" aria-label="Viewport width in CSS pixels"></label><span class="vp-x">×</span><label class="vp-f">H <input id="vp-h" type="number" min="200" max="6000" aria-label="Viewport height in CSS pixels"></label>' +
     '<button class="vp-b" id="vp-reset" data-tip="Reset to the preset size" aria-label="Reset viewport to preset">Reset</button>' +
-    '<span class="vp-info" id="vp-info" role="status"></span>';
+    '<button class="vp-b" id="vp-bps" data-tip="Edit the tablet and mobile breakpoint widths" aria-label="Edit breakpoints" aria-expanded="false">Breakpoints</button>' +
+    '<span class="vp-info" id="vp-info" role="status"></span>' +
+    '<div id="bp-panel" hidden>' +
+    '<div class="bp-title">Responsive breakpoints<button id="bp-close" aria-label="Close breakpoint editor">\u00d7</button></div>' +
+    '<label class="bp-f">Tablet max-width <input id="bp-tablet" type="number" min="200" max="4000" step="1" aria-label="Tablet breakpoint max-width in pixels"> px</label>' +
+    '<label class="bp-f">Mobile max-width <input id="bp-mobile" type="number" min="200" max="3999" step="1" aria-label="Mobile breakpoint max-width in pixels"> px</label>' +
+    '<div class="bp-actions"><button class="vp-b" id="bp-apply">Apply</button><button class="vp-b" id="bp-reset">Reset defaults (1024 / 640)</button></div>' +
+    '<div class="bp-note">Saved in the project; older projects keep the defaults. Overrides are not lost: only the widths where they apply change. Tablet must stay above mobile (200\u20134000 px).</div>' +
+    '</div>';
   stage.insertBefore(bar, stage.firstChild);
   bar.addEventListener('click', e => { const b = e.target.closest('[data-vp]'); if(b){ R.setViewport(b.dataset.vp, +$('#vp-w').value, +$('#vp-h').value); } });
   $('#vp-reset').onclick = () => { const p = R.preset === 'custom' ? 'desktop' : R.preset; R.setViewport(p); };
+  const bpPanel = $('#bp-panel'), bpBtn = $('#vp-bps');
+  const bpFill = () => { const b = bps(); const t = $('#bp-tablet'), m = $('#bp-mobile'); if(document.activeElement !== t) t.value = b.tablet; if(document.activeElement !== m) m.value = b.mobile; };
+  bpBtn.onclick = () => { const open = bpPanel.hidden; bpPanel.hidden = !open; bpBtn.setAttribute('aria-expanded', open); if(open) bpFill(); };
+  $('#bp-close').onclick = () => { bpPanel.hidden = true; bpBtn.setAttribute('aria-expanded', 'false'); };
+  $('#bp-apply').onclick = () => { if(R.setBreakpoints(+$('#bp-tablet').value, +$('#bp-mobile').value)) bpFill(); };
+  $('#bp-reset').onclick = () => { if(R.resetBreakpoints()) bpFill(); };
+  ['#bp-tablet', '#bp-mobile'].forEach(s => $(s).addEventListener('keydown', e => { e.stopPropagation(); if(e.key === 'Enter') $('#bp-apply').click(); }));
   ['#vp-w', '#vp-h'].forEach(s => $(s).addEventListener('change', () => R.setViewport('custom', +$('#vp-w').value, +$('#vp-h').value)));
   ['#vp-w', '#vp-h'].forEach(s => $(s).addEventListener('keydown', e => { e.stopPropagation(); if(e.key === 'Enter') e.currentTarget.blur(); }));
   updateBar();
@@ -2636,6 +2686,10 @@ function updateBar(){
   const b = bps(); const label = R.ctx === 'base' ? 'Editing base (desktop) styles' : R.ctx === 'tablet' ? 'Editing tablet overrides (max-width ' + b.tablet + 'px)' : 'Editing mobile overrides (max-width ' + b.mobile + 'px, inherits tablet)';
   $('#vp-info').textContent = 'Preview size ' + ab.w + ' × ' + ab.h + ' px · zoom ' + R.zoomPct() + '% · ' + label;
   bar.dataset.ctx = R.ctx;
+  const bpBtn = $('#vp-bps');
+  if(bpBtn){ const custom = !!(A.state && A.state.bps); bpBtn.dataset.custom = custom; bpBtn.textContent = custom ? 'Breakpoints ' + b.tablet + '/' + b.mobile : 'Breakpoints';
+    const p = $('#bp-panel');
+    if(p && !p.hidden){ const t = $('#bp-tablet'), m = $('#bp-mobile'); if(document.activeElement !== t) t.value = b.tablet; if(document.activeElement !== m) m.value = b.mobile; } }
 }
 R.updateBar = updateBar;
 const origApply = A.applyView; A.applyView = function(){ origApply.apply(this, arguments); updateBar(); };
