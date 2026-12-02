@@ -21,7 +21,7 @@ Status words: DONE, PARTIAL, NEEDS TESTING, NOT STARTED, DEFERRED, BLOCKED. No d
 | Assets (IndexedDB upload, replace, crop) | NEEDS TESTING | Small buttons on mobile | Medium | Upload/replace/delete-used-asset tests |
 | Undo/redo | DONE for design edits (tested, incl. viewport fix) | 600-element timing not re-measured | Medium | `tests/undo-viewport` |
 | Save/load, autosave, recovery, multi-tab protection | DONE (tested Dec 2, 2026) | OS crash mid-write cannot be simulated; the failed-save path is tested instead | Low | `tests/save-load` (25), incl. a real two-tab conflict run |
-| Code Studio (HTML/CSS, live preview, two-way sync) | PARTIAL | Comments and custom code lost when canvas edits regenerate code; no folding (deferred) | High | Round-trip tests with hand-written CSS |
+| Code Studio (HTML/CSS, live preview, two-way sync) | TESTED, limits pinned | `tests/code-studio` (20). Limits found: canvas edits drop hand comments; group-level responsive shift returns as per-child shifts after a code round trip; bare top-level rules are not reported as unsupported. No folding (deferred). Details: `docs/PHASE1-CODE-STUDIO.md` | Medium | Design study for comment-preserving regeneration |
 | Import/export (HTML, CSS, JSON, zips) | PARTIAL | No PNG/JPG/SVG/PDF export | Medium | `tests/export-*` cover sizes only |
 
 ### Phase 1 audit findings (Dec 2, 2026, branch `step3-wip`; read-only code review, no new tests, no code changes)

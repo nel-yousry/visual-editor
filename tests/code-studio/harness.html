@@ -1,0 +1,59 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Phase 1 gap: Code Studio two-way sync with hand-written code. Drives the REAL UI path (textareas + Apply button),
+// not just the parser: generated code reflects the canvas, hand edits apply to the canvas, hand-written code is kept
+// exactly (comments included) while only code edits happen, unsupported rules are named on the status line, and the
+// documented limitation is pinned: a canvas edit regenerates the code and drops hand-written comments.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code);i++)await sleep(100);await sleep(1000);const A=W.A,D=W.document;
+ // feature-rich project
+ A.state={name:'cs',artboard:{w:1280,h:800,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};
+ const a=A.newNode('rect');a.x=100;a.y=100;a.w=200;a.h=100;a.fill='#ff0000';a.br=12;a.sh={x:2,y:3,b:8,c:'rgba(0,0,0,0.3)'};a.rs={tablet:{x:300,fill:'#0000ff'}};
+ const b=A.newNode('text');b.x=100;b.y=300;b.w=300;b.h=40;b.text='hello';b.fs=20;b.lh=1.6;b.color='#123456';b.ta='center';
+ const c1=A.newNode('rect');c1.x=500;c1.y=100;c1.w=60;c1.h=60;const c2=A.newNode('rect');c2.x=570;c2.y=100;c2.w=60;c2.h=60;const g=A.newGroup([c1,c2],'G');g.rs={tablet:{dx:30}};
+ A.state.root.push(a,b,g);A.sel=[];A.histReset();A.resp.onLoad();A.refresh(true);
+ // 1. export -> parse round trip: what survives, and the three documented differences (found by a key-level diff)
+ const parts=A.exportParts();
+ const res=await A.code.parse(parts.html,parts.css);
+ const ra=res.root[0],rb=res.root[1],rg=res.root[2];
+ const nz=o=>JSON.stringify(o).replace(/\s+/g,'');
+ const strip=(n,keys)=>{const c=JSON.parse(JSON.stringify(n));keys.forEach(k=>delete c[k]);return c};
+ ok('round trip: rect with shadow, radius and tablet override survives (shadow colour spacing is the only difference)',nz(strip(ra,[]))===nz(strip(A.state.root[0],[])),J(ra));
+ ok('round trip: text keeps font size, line height, colour, alignment',rb&&rb.fs===20&&rb.lh===1.6&&rb.color==='#123456'&&rb.ta==='center',J(rb&&{fs:rb.fs,lh:rb.lh,color:rb.color,ta:rb.ta}));
+ ok('documented: zero-width border colour of text follows currentcolor (invisible, bw=0)',rb&&rb.bw===0&&rb.bc==='#123456',J(rb&&{bw:rb.bw,bc:rb.bc}));
+ ok('round trip: group and both children survive',rg&&rg.children&&rg.children.length===2,J(rg&&rg.children&&rg.children.length));
+ ok('documented limit: group tablet shift is baked into the children (x 500+30, 570+30) instead of kept as a group override',rg&&!(rg.rs&&rg.rs.tablet)&&rg.children[0].rs&&rg.children[0].rs.tablet.x===530&&rg.children[1].rs&&rg.children[1].rs.tablet.x===600,J(rg&&{g:rg.rs,c0:rg.children[0].rs,c1:rg.children[1].rs}));
+ // 2. enter code mode: editors generated from the canvas
+ await A.setMode('code');
+ for(let i=0;i<100&&!(D.querySelector('#cp-html textarea')&&D.querySelector('#cp-html textarea').value);i++)await sleep(100);
+ const taH=D.querySelector('#cp-html textarea'),taC=D.querySelector('#cp-css textarea');
+ ok('code mode opens with editors',!!(taH&&taC),'no textareas');
+ ok('generated HTML contains the elements',taH&&/data-type="rect"/.test(taH.value)&&/data-type="text"/.test(taH.value),'missing');
+ ok('generated CSS contains the responsive media block',taC&&/max-width: 1024px/.test(taC.value),'missing');
+ ok('code matches canvas: nothing pending right after entering',A.codePending()===false,String(A.codePending()));
+ // 3. hand edit: change a fill, add a comment, add unsupported rules; apply through the real button
+ const written=taC.value.replace('background: #ff0000','background: #00ff00')+'\n/* my hand note */\n@media (max-width: 999px){ .e-'+a.id+' { left: 1px; } }\n@media (max-width: 1024px){ .nope { color: red; } }\n';
+ ok('hand edit target found in generated css',written!==taC.value,'pattern not found');
+ taC.value=written;taC.dispatchEvent(new Event('input',{bubbles:true}));
+ await sleep(200);
+ ok('typing marks the code pending',A.codePending()===true,String(A.codePending()));
+ D.querySelector('#code-apply').click();
+ for(let i=0;i<100;i++){await sleep(100);const s=D.querySelector('#code-status');if(s&&/Applied|Could not/.test(s.textContent))break;}
+ const status=D.querySelector('#code-status').textContent;
+ ok('apply reports success on the status line',/Applied to canvas/.test(status),status);
+ ok('canvas took the hand-written fill',A.find(a.id).node.fill==='#00ff00',A.find(a.id).node.fill);
+ ok('unsupported media width is named, not dropped silently',/Kept in code/.test(status)&&/max-width: 999px/.test(status),status);
+ ok('unknown selector is named too',/nope/.test(status),status);
+ ok('hand-written code is kept exactly (comment survives)',A.codeStore&&A.codeStore.css===written,'codeStore differs');
+ ok('nothing pending after apply',A.codePending()===false,String(A.codePending()));
+ // 4. documented limitation pinned: a canvas edit regenerates and drops hand-written comments
+ A.find(a.id).node.x=A.find(a.id).node.x+10;A.commit();
+ for(let i=0;i<100&&taC.value===written;i++)await sleep(100);
+ ok('canvas edit regenerates the code (documented: hand comments are dropped)',taC.value!==written&&!/my hand note/.test(taC.value),'still the hand-written code');
+ ok('regenerated code still reflects the canvas',/background: #00ff00/.test(taC.value),taC.value.slice(0,120));
+ // 5. leave code mode cleanly
+ await A.setMode('visual');
+ ok('back to visual mode',A.mode==='visual',A.mode);
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
