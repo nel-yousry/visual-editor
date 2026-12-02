@@ -16,6 +16,8 @@ import json,sys
 try: r=json.load(open(sys.argv[1]))
 except Exception as e: print("NO RESULT (harness did not finish):",e); sys.exit(2)
 bad=[x for x in r if not x['pass']]
-for x in r: print(('PASS' if x['pass'] else 'FAIL'), x['name'], '' if x['pass'] else x.get('detail',''))
+for x in r:
+    label=x.get('name') or ' '.join(f'{k}={v}' for k,v in x.items() if k not in ('pass','detail','checks'))
+    print(('PASS' if x['pass'] else 'FAIL'), label, '' if x['pass'] else x.get('detail',''))
 print(f"{len(r)-len(bad)}/{len(r)} passed"); sys.exit(1 if bad else 0)
 P
