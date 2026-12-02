@@ -14,8 +14,8 @@ Status words: DONE, PARTIAL, NEEDS TESTING, NOT STARTED, DEFERRED, BLOCKED. No d
 ## Phase 1: Stabilise what exists
 | Feature | Status | Missing | Risk | Acceptance test |
 |---|---|---|---|---|
-| Canvas: select, move, resize, rotate, zoom, pan, guides | NEEDS TESTING | Only checked by hand by the owner. No automated interaction tests. | Touch gestures untested on a real phone | Scripted pointer tests plus real phone check |
-| Multi-select, align, distribute | NEEDS TESTING | Same as above | Low | Scripted tests |
+| Canvas: select, move, resize, rotate, zoom, pan, guides | TESTED (desktop, synthetic pointers) | `tests/canvas-interaction` (22). Not tested: pinch/multi-touch, other handles, snapping/guides, nested-group moves. Real-phone check left to the owner. | Low | Real phone check |
+| Multi-select, align, distribute | TESTED | Marquee, shift+click, multi move, align left, distribute horizontally in `tests/canvas-interaction`. Other align modes and vertical distribute untested | Low | Extend the suite |
 | Layers: rename, reorder, lock, hide, groups | NEEDS TESTING | Groups have no rotation (known limit) | Low | Scripted tests |
 | Inspector (position, fill, border, radius, shadow, typography) | PARTIAL | Shadow has no spread or inset | Low | Per-field tests |
 | Assets (IndexedDB upload, replace, crop) | NEEDS TESTING | Small buttons on mobile | Medium | Upload/replace/delete-used-asset tests |

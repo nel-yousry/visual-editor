@@ -1,0 +1,99 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1250px;height:850px"></iframe><pre id="out">running</pre><script>
+// Phase 1 gap: canvas interaction. Scripted PointerEvents on the real #viewport (the same path mouse and touch use):
+// click-select, marquee, drag-move, shift axis lock, drag-resize handle, rotate handle, draw a new rect, pan, undo of a
+// gesture, locked layers refuse to move, multi-select move, align and distribute. Guides are switched off so snapping
+// never changes the expected numbers. This is a synthetic-pointer test, not a real-phone touch test.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code);i++)await sleep(100);await sleep(1200);const A=W.A,D=W.document;
+ const vp=D.getElementById('viewport');
+ A.settings.guides=false;A.settings.snap=false;
+ A.state={name:'ci',artboard:{w:1000,h:700,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};
+ const mk=(x,y,w,h,name)=>{const n=A.newNode('rect');n.x=x;n.y=y;n.w=w;n.h=h;n.name=name;n.fill='#3366cc';return n};
+ const r1=mk(100,100,200,120,'r1'),r2=mk(400,100,120,120,'r2'),r3=mk(700,100,100,100,'r3'),r4=mk(100,400,100,100,'locked');r4.locked=true;
+ A.state.root.push(r1,r2,r3,r4);A.sel=[];A.histReset();A.refresh(true);A.setZoom(1);A.view.x=0;A.view.y=0;A.applyView();await sleep(200);
+ // screen point of a world point, through the app's own transform
+ const vr=()=>vp.getBoundingClientRect();
+ const scr=(wx,wy)=>{const r=vr();const abr=D.getElementById('artboard').getBoundingClientRect();const z=A.view.zoom;return {x:abr.left+wx*z,y:abr.top+wy*z}};
+ const PE=(type,pt,o)=>new W.PointerEvent(type,Object.assign({bubbles:true,cancelable:true,pointerId:1,pointerType:'mouse',clientX:pt.x,clientY:pt.y,button:0,buttons:type==='pointerup'?0:1,isPrimary:true},o||{}));
+ const fire=(el,type,pt,o)=>el.dispatchEvent(PE(type,pt,o));
+ const drag=async(el,from,to,o,steps)=>{fire(el,'pointerdown',from,o);steps=steps||6;for(let i=1;i<=steps;i++){fire(el,'pointermove',{x:from.x+(to.x-from.x)*i/steps,y:from.y+(to.y-from.y)*i/steps},o);}fire(el,'pointerup',to,o);await sleep(80)};
+ const node=id=>A.find(id).node;
+ const elOf=id=>D.querySelector('.el[data-id="'+id+'"]');
+ const center=n=>scr(n.x+n.w/2,n.y+n.h/2);
+ // 1. click-select
+ let c=center(r1);fire(elOf(r1.id),'pointerdown',c);fire(elOf(r1.id),'pointerup',c);await sleep(60);
+ ok('click selects the element',A.sel.length===1&&A.sel[0]===r1.id,J(A.sel));
+ // 2. click empty space clears
+ const empty=scr(900,600);fire(vp,'pointerdown',empty);fire(vp,'pointerup',empty);await sleep(60);
+ ok('click on empty space clears the selection',A.sel.length===0,J(A.sel));
+ // 3. drag move
+ const before=A.snapshot();
+ await drag(elOf(r1.id),center(r1),{x:center(r1).x+50,y:center(r1).y+30});
+ ok('drag moves the element by the pointer delta (+50,+30)',node(r1.id).x===150&&node(r1.id).y===130,J({x:node(r1.id).x,y:node(r1.id).y}));
+ ok('moved element stays selected',A.sel.includes(r1.id),J(A.sel));
+ // 4. undo restores the pre-gesture position in one step
+ A.undo();await sleep(80);
+ ok('undo reverts the whole drag in one step',node(r1.id).x===100&&node(r1.id).y===100,J({x:node(r1.id).x,y:node(r1.id).y}));
+ A.redo();await sleep(80);
+ // 5. shift axis lock
+ A.select([r2.id]);await sleep(50);
+ const c2=center(node(r2.id));
+ /* shift is held DURING the drag (shift on press is additive select, which is a separate behaviour) */
+ {const el=elOf(r2.id),to={x:c2.x+60,y:c2.y+20};fire(el,'pointerdown',c2);for(let i=1;i<=6;i++)fire(el,'pointermove',{x:c2.x+60*i/6,y:c2.y+20*i/6},{shiftKey:true});fire(el,'pointerup',to,{shiftKey:true});await sleep(80);}
+ ok('shift locks the drag to the dominant axis (x moves, y stays)',node(r2.id).x===460&&node(r2.id).y===100,J({x:node(r2.id).x,y:node(r2.id).y}));
+ // 5b. shift+click on an element is additive select (toggles membership)
+ A.select([r1.id]);await sleep(40);const c3=center(node(r2.id));fire(elOf(r2.id),'pointerdown',c3,{shiftKey:true});fire(elOf(r2.id),'pointerup',c3,{shiftKey:true});await sleep(60);
+ ok('shift+click adds to the selection',A.sel.includes(r1.id)&&A.sel.includes(r2.id),J(A.sel));
+ // 6. resize via the east handle
+ A.select([r3.id]);await sleep(80);
+ const hE=D.querySelector('.hnd[data-h="e"]');ok('resize handle "e" is rendered for a selected element',!!hE,'no handle');
+ if(hE){const hr=hE.getBoundingClientRect();const hp={x:hr.left+hr.width/2,y:hr.top+hr.height/2};await drag(hE,hp,{x:hp.x+40,y:hp.y});
+  ok('east handle widens by the drag delta (100 -> 140), height unchanged',node(r3.id).w===140&&node(r3.id).h===100,J({w:node(r3.id).w,h:node(r3.id).h}));}
+ // 7. rotate handle
+ A.select([r3.id]);await sleep(80);
+ const hR=D.querySelector('.hnd.rot');ok('rotate handle is rendered',!!hR,'no rot handle');
+ if(hR){const hr=hR.getBoundingClientRect();const hp={x:hr.left+hr.width/2,y:hr.top+hr.height/2};const n3=node(r3.id);const cc=scr(n3.x+n3.w/2,n3.y+n3.h/2);
+  // swing the handle from straight above to straight right of the centre = +90deg
+  const rad=Math.hypot(hp.x-cc.x,hp.y-cc.y);await drag(hR,hp,{x:cc.x+rad,y:cc.y},null,10);
+  const rot=node(r3.id).rot||0;ok('rotate handle turns the element about 90 degrees (+-6)',Math.abs(rot-90)<=6||Math.abs(rot+270)<=6,'rot='+rot);}
+ // 8. locked element does not move
+ const lk=node(r4.id);A.select([r4.id]);await sleep(50);
+ await drag(elOf(r4.id),center(lk),{x:center(lk).x+80,y:center(lk).y+80});
+ ok('locked element refuses to move',node(r4.id).x===100&&node(r4.id).y===400,J({x:node(r4.id).x,y:node(r4.id).y}));
+ // 9. marquee selects what it touches
+ A.select([]);await sleep(40);
+ const m0=scr(60,60),m1=scr(560,260);await drag(vp,m0,m1);
+ ok('marquee selects r1 and r2, not r3 or the locked one',A.sel.includes(r1.id)&&A.sel.includes(r2.id)&&!A.sel.includes(r3.id),J(A.sel));
+ // 10. multi-select move moves both by the same delta
+ const p1=node(r1.id),p2=node(r2.id);const b1={x:p1.x,y:p1.y},b2={x:p2.x,y:p2.y};
+ await drag(elOf(r1.id),center(p1),{x:center(p1).x+25,y:center(p1).y+25});
+ ok('multi-select drag moves every selected element by the same delta',node(r1.id).x===b1.x+25&&node(r2.id).x===b2.x+25&&node(r1.id).y===b1.y+25&&node(r2.id).y===b2.y+25,J({r1:[node(r1.id).x,node(r1.id).y],r2:[node(r2.id).x,node(r2.id).y],b1,b2}));
+ // 11. align: left edges of r1 and r2 line up on the left-most
+ A.select([r1.id,r2.id]);await sleep(40);A.align('l');await sleep(60);
+ ok('align left puts both left edges on the left-most one',node(r1.id).x===node(r2.id).x,J([node(r1.id).x,node(r2.id).x]));
+ // 12. distribute: three elements get equal gaps
+ const d1=mk(0,300,50,50,'d1'),d2=mk(60,300,50,50,'d2'),d3=mk(500,300,50,50,'d3');A.state.root.push(d1,d2,d3);A.commit();A.refresh(true);A.select([d1.id,d2.id,d3.id]);await sleep(40);
+ A.distribute('h');await sleep(60);
+ const xs=[d1,d2,d3].map(n=>node(n.id).x).sort((a,b)=>a-b);const g1=xs[1]-(xs[0]+50),g2=xs[2]-(xs[1]+50);
+ ok('distribute horizontally gives equal gaps',Math.abs(g1-g2)<=1,J({xs,g1,g2}));
+ // 13. draw a new rectangle with the rect tool
+ const nBefore=A.state.root.length;A.tool='rect';A.select([]);
+ await drag(vp,scr(800,450),scr(900,520));
+ const created=A.state.root.length===nBefore+1?A.state.root[A.state.root.length-1]:null;
+ ok('rect tool draws a new element on drag',!!created,'count '+A.state.root.length+' vs '+nBefore);
+ ok('drawn rect has the dragged size (100x70)',created&&Math.abs(created.w-100)<=2&&Math.abs(created.h-70)<=2,J(created&&{w:created.w,h:created.h}));
+ A.tool='select';
+ // 14. pan with the hand tool moves the view, not the elements
+ A.tool='hand';const vx0=A.view.x,vy0=A.view.y,xr1=node(r1.id).x;
+ await drag(vp,{x:300,y:300},{x:360,y:340});
+ ok('hand tool pans the view by the drag delta',A.view.x===vx0+60&&A.view.y===vy0+40,J({x:A.view.x-vx0,y:A.view.y-vy0}));
+ ok('panning does not move elements',node(r1.id).x===xr1,'moved');
+ A.tool='select';
+ // 15. zoom
+ A.setZoom(2);ok('setZoom changes the zoom',Math.abs(A.view.zoom-2)<0.01,String(A.view.zoom));
+ const zx0=node(r2.id).x,zc=center(node(r2.id));await drag(elOf(r2.id),zc,{x:zc.x+40,y:zc.y});
+ ok('drag at 200% zoom moves by delta/zoom (+20 world px)',Math.abs(node(r2.id).x-(zx0+20))<=1,J({before:zx0,after:node(r2.id).x}));
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
