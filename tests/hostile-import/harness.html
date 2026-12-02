@@ -1,0 +1,70 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Hostile-input test: random corruption of generated code, and hostile project JSON. Pass = no crash that leaves the editor unusable,
+// no script runs (window.__pwn stays unset), Object.prototype is not polluted, and the editor still renders and exports afterwards.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let seed=12345;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};const ri=n=>Math.floor(rnd()*n);
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code);i++)await sleep(100);await sleep(1000);const A=W.A;
+const live=h=>{const d=new DOMParser().parseFromString(h,'text/html');const bad=[];d.querySelectorAll('*').forEach(e=>{if(e.closest('[data-type="html"]'))return;if(e.tagName==='SCRIPT')bad.push('script');for(const a of e.attributes){if(/^on/i.test(a.name))bad.push('attr '+a.name);if(/^(href|src|action|formaction|xlink:href)$/i.test(a.name)&&/^\s*javascript:/i.test(a.value))bad.push('js url')}});return bad};
+ W.__pwn=undefined;
+ A.state={name:'fz',artboard:{w:1280,h:800,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};
+ const a=A.newNode('rect');a.x=100;a.y=100;a.w=200;a.h=100;a.rs={tablet:{x:300}};const t=A.newNode('text');t.x=50;t.y=300;t.w=300;t.h=40;t.text='hi';
+ const c1=A.newNode('rect'),c2=A.newNode('rect');c2.x=80;const g=A.newGroup([c1,c2],'G');g.rs={tablet:{dx:30}};
+ const bt=A.newNode('button');bt.x=10;bt.y=500;bt.text='B';bt.hfill='#00ff00';
+ A.state.root.push(a,t,g,bt);A.sel=[];A.histReset();A.resp.onLoad();A.refresh(true);
+ const base=A.exportParts();
+ ok('control: the detector does flag a script element, an on* attribute and a javascript: link',live('<div><script>1<\/script><img onerror=1><a href="javascript:1">x</a></div>').length===3&&live('<div data-type="html"><script>1<\/script></div>').length===0,live('<div><script>1<\/script><img onerror=1><a href="javascript:1">x</a></div>').join());
+ // ---- 1. corrupted code: parse must either return a result or reject cleanly, never hang or run script ----
+ const junk=['<scr'+'ipt>window.__pwn=1<\/script>','<img src=x onerror="window.__pwn=1">','<a href="javascript:window.__pwn=1">x</a>','<svg onload="window.__pwn=1">','<iframe srcdoc="<scr'+'ipt>parent.__pwn=1<\/script>">','{{{{','}}}}','/*','*/','<!'+'--','"\'','@media (max-width:99999px){','\u0000','\uFFFF','<div data-id="__proto__">','<div data-id="constructor" data-type="rect">','<div data-groups="__proto__:x|constructor:y" data-grs="__proto__~tablet.dx=1e999">','<div data-grs="a~tablet.dx=NaN;b~mobile.hid=1">','background:url(javascript:window.__pwn=1)','expression(window.__pwn=1)'];
+ const mutate=s=>{let o=s;const k=1+ri(6);for(let i=0;i<k;i++){const p=ri(o.length+1),m=ri(5);if(m===0)o=o.slice(0,p)+junk[ri(junk.length)]+o.slice(p);else if(m===1)o=o.slice(0,p)+o.slice(p+1+ri(40));else if(m===2)o=o.slice(0,p);else if(m===3){const q=ri(o.length);o=o.slice(0,p)+o.slice(q,q+ri(60))+o.slice(p)}else o=o.slice(0,p)+String.fromCharCode(ri(65535))+o.slice(p)}return o};
+ let thrown=0,done=0,slow=0,badShape=0;const msgs={};
+ for(let i=0;i<150;i++){const h=i%2?mutate(base.html):base.html,c=i%2?base.css:mutate(base.css);const t0=performance.now();
+  try{const r=await Promise.race([A.code.parse(h,c),new Promise((_,rej)=>setTimeout(()=>rej(new Error('TIMEOUT')),8000))]);done++;if(!r||!Array.isArray(r.root))badShape++;}catch(e){thrown++;const m=String(e&&e.message||e).slice(0,60);msgs[m]=(msgs[m]||0)+1;if(/TIMEOUT/.test(m))slow++}
+  if(performance.now()-t0>3000)slow++;}
+ ok('150 corrupted code samples: none hung (>3s)',slow===0,'slow='+slow);
+ ok('corrupted code: every result has a layer list or rejects cleanly (thrown='+thrown+', ok='+done+')',badShape===0,'badShape='+badShape);
+ ok('corrupted code: rejects are few (most mutations still parse)',thrown<=15,JSON.stringify(msgs));
+ ok('no script ran during any parse',W.__pwn===undefined,String(W.__pwn));
+ ok('Object.prototype not polluted by parse',({}).polluted===undefined&&Object.keys(W.Object.prototype).length===0,Object.keys(W.Object.prototype).join());
+ // hostile attribute values on their own
+ const hostile=await A.code.parse('<div class="artboard"><div class="el e-x" data-type="rect" data-id="__proto__" data-name="<img src=x onerror=window.__pwn=1>" data-groups="__proto__:a|constructor:b|toString:c" data-grs="__proto__~tablet.dx=5;constructor~mobile.hid=1"></div><div class="el" data-type="html" data-id="h1"><scr'+'ipt>window.__pwn=1<\/script><img src=x onerror="window.__pwn=1"><a href="javascript:window.__pwn=1">k</a></div></div>',base.css);
+ ok('hostile ids/groups/names parse without polluting prototypes',({}).dx===undefined&&({}).tablet===undefined&&Object.keys(W.Object.prototype).length===0,J=JSON.stringify(Object.keys(W.Object.prototype)));
+ const stored=JSON.stringify(hostile.root);
+ ok('html element content: script tag and handlers do not run on parse',W.__pwn===undefined,String(W.__pwn));
+ // putting the hostile import on the canvas and exporting must still not run script
+ try{const st=A.normalizeState({name:'h',artboard:{w:800,h:600,bg:'#fff',name:'x'},root:hostile.root});A.state=st;A.histReset();A.resp.onLoad();A.refresh(true);await sleep(500);const ex=A.exportParts();ok('hostile import renders and exports',typeof ex.html==='string'&&ex.html.length>0,'no export');
+  ok('exported html: outside Custom HTML blocks, no script element, on* attribute or javascript: URL comes from the hostile import',live(ex.html).length===0,live(ex.html).join());
+  ok('no script ran after render and export',W.__pwn===undefined,String(W.__pwn));}catch(e){ok('hostile import renders and exports',false,e&&e.stack||e)}
+ // ---- 2. hostile project JSON ----
+ const deep=n=>{let o={id:'d0',type:'rect',name:'d',x:0,y:0,w:10,h:10};for(let i=1;i<n;i++)o={id:'d'+i,type:'frame',name:'f',x:0,y:0,w:10,h:10,kids:[o]};return o};
+ const base0={name:'x',artboard:{w:1280,h:800,bg:'#ffffff',name:'A'},canvasBg:'',root:[]};
+ const cases={
+  'numbers as strings and NaN':{root:[{id:'n1',type:'rect',x:'abc',y:NaN,w:'1e999',h:-5,rot:'x',opacity:99,fs:'big'}]},
+  'huge and negative sizes':{root:[{id:'n2',type:'rect',x:1e308,y:-1e308,w:1e12,h:-1e12,br:1e9,bw:1e9}]},
+  'unknown type':{root:[{id:'n3',type:'<scr'+'ipt>',name:'x'},{id:'n4',type:'__proto__'},{id:'n5',type:'constructor'}]},
+  'proto keys':JSON.parse('{"root":[{"id":"p1","type":"rect","__proto__":{"polluted":1},"constructor":{"prototype":{"polluted2":1}},"rs":{"__proto__":{"polluted3":1},"tablet":{"__proto__":{"polluted4":1},"x":5}}}]}'),
+  'html node with script':{root:[{id:'h2',type:'html',html:'<scr'+'ipt>window.__pwn=1<\/script><img src=x onerror="window.__pwn=1"><svg onload="window.__pwn=1"></svg>'}]},
+  'text with markup':{root:[{id:'t2',type:'text',text:'<img src=x onerror="window.__pwn=1">',name:'"><scr'+'ipt>window.__pwn=1<\/script>',ff:'a;}</style><scr'+'ipt>window.__pwn=1<\/script>',color:'red;background:url(javascript:1)',fill:'expression(1)'}]},
+  'button href javascript':{root:[{id:'b3',type:'button',text:'x',href:'javascript:window.__pwn=1',hfill:'red}</style><scr'+'ipt>window.__pwn=1<\/script>'}]},
+  'image src data html':{root:[{id:'i1',type:'image',src:'data:text/html,<scr'+'ipt>window.__pwn=1<\/script>'},{id:'i2',type:'image',src:'javascript:window.__pwn=1'}]},
+  'duplicate ids':{root:[{id:'same',type:'rect'},{id:'same',type:'rect'},{id:'same',type:'text'}]},
+  'nesting 400 deep':{root:[deep(400)]},
+  'null and wrong containers':{root:[null,1,'x',[],{id:'q',type:'frame',kids:'no'},{id:'q2',type:'group',children:{}}]},
+  'bad artboard':{artboard:{w:'x',h:null,bg:'url(javascript:1)',name:{}},root:[]},
+  'giant array':{root:Array.from({length:3000},(_,i)=>({id:'g'+i,type:'rect',x:i,y:i,w:5,h:5}))}
+ };
+ for(const [name,extra] of Object.entries(cases)){
+  const data=Object.assign({},JSON.parse(JSON.stringify(base0)),extra);let res='',err=null,ex=null;
+  try{const st=A.normalizeState(data);A.state=st;A.sel=[];A.histReset();A.resp.onLoad();A.refresh(true);await sleep(300);ex=A.exportParts();res='ok'}catch(e){err=e}
+  const clean=W.__pwn===undefined&&({}).polluted===undefined&&({}).polluted2===undefined&&({}).polluted3===undefined&&({}).polluted4===undefined&&Object.keys(W.Object.prototype).length===0;
+  ok('json "'+name+'": no script, no prototype pollution; either loads+exports or is rejected with an error',clean&&(res==='ok'||!!err),'pwn='+W.__pwn+' protoKeys='+Object.keys(W.Object.prototype).join()+' err='+(err&&String(err.message).slice(0,80)));
+  if(res==='ok'&&/html|text|button|image/.test(name)) ok('json "'+name+'": export (outside Custom HTML blocks) has no script element, on* attribute or javascript: URL from the data',live(ex.html).length===0,live(ex.html).join());
+  W.__pwn=undefined;
+ }
+ // ---- 3. the editor still works afterwards ----
+ A.state={name:'after',artboard:{w:1280,h:800,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};const z=A.newNode('rect');A.state.root.push(z);A.sel=[];A.histReset();A.resp.onLoad();A.refresh(true);
+ const ex2=A.exportParts();const back=await A.code.parse(ex2.html,ex2.css);
+ ok('editor still renders, exports and re-imports a normal project after all of this',back.root&&back.root.length===1,JSON.stringify(back.root&&back.root.length));
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

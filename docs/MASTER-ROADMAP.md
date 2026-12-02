@@ -21,7 +21,7 @@ Status words: DONE, PARTIAL, NEEDS TESTING, NOT STARTED, DEFERRED, BLOCKED. No d
 | Assets (IndexedDB upload, replace, crop) | TESTED (upload, dedupe, delete rules, SVG sanitising) | `tests/assets` (24). Replace, crop, folders, tags and thumbnails not covered. Small buttons on mobile. One intermittent SVG-decode stall seen at 412px, see `docs/PHASE1-ASSETS.md` | Low | Extend the suite |
 | Undo/redo | DONE for design edits (tested, incl. viewport fix) | 600-element timing not re-measured | Medium | `tests/undo-viewport` |
 | Save/load, autosave, recovery, multi-tab protection | DONE (tested Dec 2, 2026) | OS crash mid-write cannot be simulated; the failed-save path is tested instead | Low | `tests/save-load` (25), incl. a real two-tab conflict run |
-| Code Studio (HTML/CSS, live preview, two-way sync) | TESTED, limits pinned | `tests/code-studio` (20). Limits found: canvas edits drop hand comments; group-level responsive shift returns as per-child shifts after a code round trip; bare top-level rules are now reported on the status line (fixed). No folding (deferred). Details: `docs/PHASE1-CODE-STUDIO.md` | Medium | Design study for comment-preserving regeneration |
+| Code Studio (HTML/CSS, live preview, two-way sync) | TESTED, limits pinned | `tests/code-studio` (20). Former limits all fixed and live: canvas edits keep hand comments (`tests/comment-preserve`), group-level responsive shift survives a code round trip (`tests/group-shift-roundtrip`), bare top-level rules are reported on the status line. No folding (deferred). Details: `docs/PHASE1-CODE-STUDIO.md` | Medium | Design study for comment-preserving regeneration |
 | Import/export (HTML, CSS, JSON, zips, PNG, JPG, SVG) | PARTIAL | PNG/JPG/SVG now live (`tests/image-export`, 17; `docs/PHASE1-IMAGE-EXPORT.md`): desktop layout only, no web-font embedding, remote images can drop out, SVG is foreignObject based. PDF not done | Medium | PDF decision |
 
 ### Phase 1 audit findings (Dec 2, 2026, branch `step3-wip`; read-only code review, no new tests, no code changes)
@@ -59,10 +59,10 @@ Core DONE. Missing: asset folders, missing-asset recovery tests, safe delete of 
 New/open/save/duplicate/delete, autosave, recovery: PARTIAL (exists, needs crash tests). Version history: NOT STARTED. Cloud storage: out of scope (see Future).
 
 ## Phase 6: Code Studio
-Highlighting, line numbers, find/replace, format: DONE as features, NEEDS TESTING. Code folding: DEFERRED (owner decision, safety). Preserving comments and custom code on canvas edit: NOT STARTED, needs a design study before touching the sync architecture.
+Highlighting, line numbers, find/replace, format: DONE as features, NEEDS TESTING. Code folding: DEFERRED (owner decision, safety). Preserving comments on canvas edit: DONE and live (`tests/comment-preserve`, 20).
 
 ## Phase 7: Import/export
-HTML, CSS, JSON, assets zip, site bundle: DONE. PNG, JPG, SVG, PDF: NOT STARTED (needs a rendering approach, likely a library; owner approval needed before adding one).
+HTML, CSS, JSON, assets zip, site bundle: DONE. PNG, JPG, SVG: DONE (no library). PDF: dropped by the owner (Dec 2).
 
 ## Security (Phase 10 detail)
 Checked against the 20-item checklist on Dec 2, 2026. Full table and open items: `docs/SECURITY-CHECKLIST.md`.
@@ -70,7 +70,7 @@ Checked against the 20-item checklist on Dec 2, 2026. Full table and open items:
 - Not possible on GitHub Pages: response headers (X-Frame-Options, nosniff, Referrer-Policy, a real CSP). Needs a proxy or another host.
 - Not checked: 2FA on NEL's accounts, "Enforce HTTPS" setting, unused JS code, legal cookie consent for AdSense.
 - Risk to fix later: the push token has scope `repo` for all repos (narrow it, delete at project end).
-- Static analysis and a deeper hostile-input test (fuzzing imports) are NOT STARTED.
+- Hostile-input test DONE: `tests/hostile-import` (29 checks): 150 seeded corruptions of generated code, 13 hostile project JSON shapes (NaN/huge numbers, __proto__ keys, 400-deep nesting, 3000 elements, script/handler/javascript: payloads). No hang, no script run, no prototype pollution, editor usable afterwards. Known by design: a Custom HTML block exports exactly the HTML it holds, so a project from someone else with a script in such a block exports that script (the canvas and previews are sandboxed and do not run it). Static analysis of the code is NOT STARTED.
 
 ## Phase 8 to 13 (summary)
 UX polish and accessibility review; device/browser matrix (Chrome desktop and headless only so far, Firefox/Safari/Android not run); security review (XSS sanitiser and URL checks exist from the Nov 29 audit; CSS colour checks extended in Step 2); performance measurement (not measured); final test matrix; release notes and rollback docs.
