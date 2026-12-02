@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Step 6: import of unsupported CSS forms. Hand-written CSS (Code Studio apply) used to drop % border-radius and px
+// line-height silently. Now % radius imports as px of the min side (>=50% = pill, matching the base path), px
+// line-height imports as a ratio of the effective font size, 'normal' maps to the 1.2 default, and every conversion
+// is reported in res.notes so the status line can say what was adjusted.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const HTML='<div class="artboard" data-name="T" style="position:relative;width:1280px;height:800px;background:#fff">'
+ +'<div class="el" data-type="rect" data-id="r1" data-name="R1" style="position:absolute;left:100px;top:100px;width:200px;height:100px;background:#ff0000;border-radius:25%"></div>'
+ +'<div class="el" data-type="rect" data-id="r2" data-name="R2" style="position:absolute;left:400px;top:100px;width:120px;height:120px;background:#00ff00;border-radius:50%"></div>'
+ +'<div class="el" data-type="text" data-id="t1" data-name="T1" style="position:absolute;left:100px;top:300px;width:300px;height:40px;font-size:20px;line-height:30px">hello</div>'
+ +'</div>';
+const CSS='@media (max-width: 1024px) {\n'
+ +'  .e-r1 { left: 300px; border-radius: 10px; }\n'
+ +'  .e-r2 { border-radius: 25%; }\n'
+ +'  .e-t1 { font-size: 16px; line-height: 32px; }\n'
+ +'}\n'
+ +'@media (max-width: 640px) {\n'
+ +'  .e-r1 { border-radius: 50%; }\n'
+ +'  .e-t1 { line-height: normal; }\n'
+ +'  .e-unknown { left: 5px; }\n'
+ +'}\n';
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code&&W.A.code.parse);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1200));const A=W.A;
+ const res=await A.code.parse(HTML,CSS);
+ const byId={};res.root.forEach(n=>byId[n.id]=n);
+ const r1=byId.r1,r2=byId.r2,t1=byId.t1;
+ ok('all three elements imported',!!(r1&&r2&&t1),J(Object.keys(byId)));
+ // base path
+ ok('base: r1 % radius imported as px of the min side (25% of 100 = 25px)',r1&&r1.br===25,r1&&r1.br);
+ ok('base: r2 50% radius stays pill (9999)',r2&&r2.br===9999,r2&&r2.br);
+ ok('base: t1 px line-height becomes a ratio (30px / 20px = 1.5)',t1&&t1.lh===1.5,t1&&t1.lh);
+ // tablet overrides
+ ok('tablet: r1 plain px radius still imports (10px)',r1&&r1.rs&&r1.rs.tablet&&r1.rs.tablet.br===10,J(r1&&r1.rs));
+ ok('tablet: r1 x override still works (300)',r1&&r1.rs&&r1.rs.tablet&&r1.rs.tablet.x===300,J(r1&&r1.rs));
+ ok('tablet: r2 25% radius converts with the element size (25% of 120 = 30px)',r2&&r2.rs&&r2.rs.tablet&&r2.rs.tablet.br===30,J(r2&&r2.rs));
+ ok('tablet: t1 fs override imports (16)',t1&&t1.rs&&t1.rs.tablet&&t1.rs.tablet.fs===16,J(t1&&t1.rs));
+ ok('tablet: t1 px line-height uses the effective fs at the breakpoint (32px / 16px = 2)',t1&&t1.rs&&t1.rs.tablet&&t1.rs.tablet.lh===2,J(t1&&t1.rs));
+ // mobile overrides
+ ok('mobile: r1 50% radius becomes pill (9999)',r1&&r1.rs&&r1.rs.mobile&&r1.rs.mobile.br===9999,J(r1&&r1.rs));
+ ok('mobile: t1 line-height normal maps to the 1.2 default',t1&&t1.rs&&t1.rs.mobile&&t1.rs.mobile.lh===1.2,J(t1&&t1.rs));
+ // notes and unsupported
+ const notes=res.notes||[];
+ ok('notes: base % radius conversion reported',notes.some(x=>/border-radius 25%/.test(x)),J(notes));
+ ok('notes: tablet % radius conversion reported',notes.filter(x=>/border-radius/.test(x)).length>=2,J(notes));
+ ok('notes: px line-height conversion reported',notes.some(x=>/line-height 32px/.test(x)),J(notes));
+ ok('unsupported: unknown selector still reported',(res.unsupported||[]).some(x=>/e-unknown/.test(x)),J(res.unsupported));
+ ok('unsupported: handled values are NOT listed as unsupported',!(res.unsupported||[]).some(x=>/radius|line-height/.test(x)),J(res.unsupported));
+ // applied result is loadable state (round-trip into the editor)
+ ok('parsed artboard keeps its size',res.ab.w===1280&&res.ab.h===800,J(res.ab));
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

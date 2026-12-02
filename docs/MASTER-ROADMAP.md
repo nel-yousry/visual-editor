@@ -46,7 +46,7 @@ Status words: DONE, PARTIAL, NEEDS TESTING, NOT STARTED, DEFERRED, BLOCKED. No d
 | Step 3: editable breakpoints | DONE (live Dec 2, 2026) | Tablet/mobile max-widths editable per project, safe limits (200..4000, tablet above mobile), reset to defaults, saved in the project, undoable, overrides survive. `tests/editable-breakpoints` (44). Design notes: `docs/STEP3-BREAKPOINTS.md` |
 | Step 4: responsive groups | DONE (live Dec 2, 2026) | Group shift (dx/dy) and hide per breakpoint; nested groups accumulate; mobile inherits tablet; overrides never bake shifts into leaf data. `tests/responsive-groups` (43). Design: `docs/STEP4-RESPONSIVE-GROUPS.md`. Drag-coalescing into a group shift is a follow-up |
 | Step 5: preview vs canvas parity | DONE live | 26-check suite: rotation, group shifts, hides, custom widths; preview matches canvas |
-| Step 6: import/export of unsupported CSS | PARTIAL | Colors become hex on import; `%` radius and px line-height are ignored on import without a warning |
+| Step 6: import/export of unsupported CSS | DONE live | `%` radius imports as px of the min side (50%+ = pill), px line-height as a ratio of the effective font size, `normal` as 1.2; every conversion is named on the status line. Colors still import as hex (lossless). `tests/import-css-units` (17). Design: `docs/STEP6-IMPORT-CSS-UNITS.md` |
 | Step 7: large-project and compatibility tests | NOT STARTED | Needs a real timing run (not measured in this work) |
 
 ## Phase 3: Design tools

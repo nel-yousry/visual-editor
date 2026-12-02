@@ -2254,7 +2254,7 @@ async function parse(html, css){
     const d = fr.contentDocument, w = fr.contentWindow; const abEl = d.querySelector('.artboard') || d.body;
     const abcs = w.getComputedStyle(abEl); const ab = {name: abEl.dataset.name || 'Artboard', w: Math.round(parseFloat(abcs.width)) || A.state.artboard.w, h: Math.round(parseFloat(abcs.height)) || A.state.artboard.h, bg: colorOf(abcs.backgroundColor) || A.state.artboard.bg};
     if(abEl === d.body){ ab.w = A.state.artboard.w; ab.h = A.state.artboard.h; }
-    const abr = abEl.getBoundingClientRect(); const byId = new Map(); const root = []; const groupMap = new Map(); const used = new Set();
+    const abr = abEl.getBoundingClientRect(); const byId = new Map(); const root = []; const groupMap = new Map(); const used = new Set(); const notes = [];
     const num = v => { const f = parseFloat(v); return isNaN(f) ? 0 : f; };
     const proc = (el, root, par) => {
       const cs = w.getComputedStyle(el), tag = el.tagName.toLowerCase();
@@ -2269,7 +2269,9 @@ async function parse(html, css){
       n.visible = !el.hasAttribute('hidden'); if(cs.display === 'none' && !el.hasAttribute('hidden')) n.hid = true; n.locked = el.dataset.locked === 'true';
       n.fill = colorOf(cs.backgroundColor); n.opacity = A.clamp(num(cs.opacity), 0, 1);
       const bw = num(cs.borderTopWidth); n.bw = cs.borderTopStyle === 'none' ? 0 : bw; n.bc = colorOf(cs.borderTopColor) || '#000000';
-      const rad = cs.borderTopLeftRadius; n.br = rad.includes('%') ? 0 : A.round(num(rad)); if(type === 'circle' || rad.includes('%')) { if(type !== 'circle' && rad.includes('%') && num(rad) >= 50){ n.br = 9999; } }
+      const rad = cs.borderTopLeftRadius;
+      if(rad.includes('%')){ const pct = num(rad); if(type !== 'circle' && pct >= 50) n.br = 9999; else if(type !== 'circle' && pct > 0){ n.br = A.round(Math.min(n.w, n.h) * pct / 100); notes.push('border-radius ' + rad.trim() + ' imported as ' + n.br + 'px'); } }
+      else n.br = A.round(num(rad));
       { const L = A.parseShadows(cs.boxShadow); if(L.length){ n.sh = L[0]; if(L.length > 1) n.shx = L.slice(1, 7); } }
       const fl = /blur\(([\d.]+)px\)/.exec(cs.filter || ''); n.blur = fl ? parseFloat(fl[1]) : 0;
       if(cs.clipPath && cs.clipPath !== 'none') n.clip = cs.clipPath;
@@ -2326,9 +2328,9 @@ async function parse(html, css){
             if(st.borderTopColor){ const x = col(st.borderTopColor); if(x) o.bc = x; }
             if(st.borderTopWidth !== ''){ const x = pxv(st.borderTopWidth); if(x !== undefined) o.bw = x; }
             if(st.borderTopStyle){ if(['solid', 'dashed', 'dotted', 'double'].includes(st.borderTopStyle)) o.bs = st.borderTopStyle; }
-            if(st.borderTopLeftRadius && !/%/.test(st.borderTopLeftRadius)){ const x = pxv(st.borderTopLeftRadius); if(x !== undefined) o.br = x; }
+            if(st.borderTopLeftRadius){ if(/%/.test(st.borderTopLeftRadius)){ const pct = pxv(st.borderTopLeftRadius); if(pct !== undefined && n.type !== 'circle'){ if(pct >= 50){ o.br = 9999; } else if(pct > 0){ const ew = o.w !== undefined ? o.w : n.w, eh = o.h !== undefined ? o.h : n.h; o.br = A.round(Math.min(ew, eh) * pct / 100); } if(o.br !== undefined) notes.push('border-radius ' + st.borderTopLeftRadius.trim() + ' imported as ' + (o.br === 9999 ? 'pill' : o.br + 'px')); } } else { const x = pxv(st.borderTopLeftRadius); if(x !== undefined) o.br = x; } }
             if(st.transform){ if(st.transform === 'none') o.rot = 0; else { const mt = /rotate\(\s*(-?[\d.]+)deg\s*\)/.exec(st.transform); if(mt) o.rot = A.round(parseFloat(mt[1]), 1); } }
-            if(st.lineHeight && /^[\d.]+$/.test(st.lineHeight)) o.lh = parseFloat(st.lineHeight);
+            if(st.lineHeight){ if(/^[\d.]+$/.test(st.lineHeight)) o.lh = parseFloat(st.lineHeight); else if(st.lineHeight === 'normal') o.lh = 1.2; else { const mpx = /^([\d.]+)px$/.exec(st.lineHeight.trim()); if(mpx){ const efs = o.fs !== undefined ? o.fs : n.fs || 16; o.lh = A.round(parseFloat(mpx[1]) / efs, 2); notes.push('line-height ' + mpx[1] + 'px imported as a ratio of ' + o.lh); } } }
             if(st.textAlign && TA_IMPORT.includes(st.textAlign)) o.ta = st.textAlign;
             if(st.objectFit && ['cover', 'contain', 'fill', 'none', 'scale-down'].includes(st.objectFit)) o.fit = st.objectFit;
             if(st.objectPosition){ const op = st.objectPosition.split(' ').map(parseFloat); if(op.length === 2 && isFinite(op[0]) && isFinite(op[1])){ o.px = op[0]; o.py = op[1]; } }
@@ -2339,7 +2341,7 @@ async function parse(html, css){
       Array.from(d.styleSheets).forEach(ss => { try{ visit(ss.cssRules); }catch(e){} });
       res_unsupported = unsupported;
     }catch(e){}
-    return {ab, root, unsupported: res_unsupported};
+    return {ab, root, unsupported: res_unsupported, notes};
   } finally { fr.remove(); }
 }
 /* box-shadow list -> [{x,y,b,c}] (outer shadows only; spread and inset are not modelled and are skipped) */
@@ -2363,7 +2365,7 @@ code.apply = async function(silent){
     A.sel = A.sel.filter(id => A.find(id));
     try{ A.commit(); } catch(e){ throw e; }
     A.codeStore = {html, css, base:A.sig(A.snapshot())}; syncedSig = A.codeStore.base;
-    if(ver === editVer){ dirtyCode = false; setStatus((res.unsupported && res.unsupported.length ? 'Kept in code, not synced to canvas: ' + [...new Set(res.unsupported)].slice(0, 3).join(', ') + '. ' : '') + 'Applied to canvas ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}), 'ok'); }
+    if(ver === editVer){ dirtyCode = false; setStatus((res.unsupported && res.unsupported.length ? 'Kept in code, not synced to canvas: ' + [...new Set(res.unsupported)].slice(0, 3).join(', ') + '. ' : '') + (res.notes && res.notes.length ? 'Adjusted on import: ' + [...new Set(res.notes)].slice(0, 3).join('; ') + '. ' : '') + 'Applied to canvas ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}), 'ok'); }
     else { applyTimer = setTimeout(() => code.apply(true), 50); }   /* typed while parsing: apply again, never drop it */
     A.dirty();
     if(!silent) A.ui.toast('Code applied to the canvas');
