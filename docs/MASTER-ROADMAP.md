@@ -24,6 +24,18 @@ Status words: DONE, PARTIAL, NEEDS TESTING, NOT STARTED, DEFERRED, BLOCKED. No d
 | Code Studio (HTML/CSS, live preview, two-way sync) | PARTIAL | Comments and custom code lost when canvas edits regenerate code; no folding (deferred) | High | Round-trip tests with hand-written CSS |
 | Import/export (HTML, CSS, JSON, zips) | PARTIAL | No PNG/JPG/SVG/PDF export | Medium | `tests/export-*` cover sizes only |
 
+### Phase 1 audit findings (Dec 2, 2026, branch `step3-wip`; read-only code review, no new tests, no code changes)
+- Canvas (select/move/resize/rotate/zoom/pan/guides): all present in code. Unified pointer events (mouse + touch share one path), pinch zoom, pan via hand tool / space / middle-click, marquee select, smart guides and snapping, Esc cancels a gesture, window blur ends one. Still zero automated interaction tests and no real-phone touch check. Confirmed limit: frames that contain layers cannot be rotated (blocked with a toast, not a silent failure).
+- Multi-select/align/distribute: marquee + shift/ctrl click, 6 align modes, distribute h/v with a three-layer minimum (toast otherwise). No automated tests.
+- Layers: rename, reorder, lock, hide, groups all present. Group rotation limit is the one above.
+- Inspector: shadow has no spread and no inset (confirmed in `A.parseShadows`: skipped by design).
+- Assets: IndexedDB store, delete of a used asset hides it instead (unused goes to an undo trash), upload dedupe, folders/tags/favorites, thumbnail queue. No automated tests.
+- Undo/redo: DONE and tested (`tests/undo-viewport`). Note: history is capped at 120 snapshots, then the oldest are dropped.
+- Save/load/autosave/recovery/multi-tab: the strongest area. Verified in code: project meta + content written in ONE transaction (both land or neither); optimistic concurrency with the revision checked inside the write transaction, so a second tab can never silently overwrite; conflict state blocks saving and explains options; autosave is debounced (600 ms) and chained; a failed save sets an error state, writes a localStorage recovery slot and retries every 8 s; revisions every 10 min (max 40); quota warning at 80%. Gaps: the recovery slot is localStorage (~5 MB), so a very large project's recovery write can fail silently (it is caught, only the toast covers it); crash-mid-write and two-real-tabs conflict are untested.
+- Code Studio: two-way sync parses code back in a sandboxed iframe; unsupported rules (@media of unknown width, unknown selectors) are collected and shown in the status line ("Kept in code, not synced to canvas"). Still true: canvas edits regenerate code and drop comments/hand-written code (needs a design study, not a patch); `%` radius imports as 0 and px line-height as a ratio, both silently.
+- Import/export: HTML/CSS/JSON/zips present with the Nov 29 sanitisers plus Step 2 validation; @media import matches the project's own breakpoints (`bps()`), so Step 3 custom breakpoints import correctly. PNG/JPG/SVG/PDF export still missing.
+- Cross-cutting: no Firefox/Safari run, no real phone, no performance measurement for any of the above.
+
 ## Phase 2: Responsive system
 | Step | Status | Notes |
 |---|---|---|
