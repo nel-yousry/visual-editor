@@ -2217,10 +2217,65 @@ function onEdit(){
   if(findBar && !findBar.hidden){ cfIdx = -1; updateCount(); }
 }
 function setStatus(t, cls){ const s = $('#code-status'); s.textContent = t; s.className = 'code-status ' + (cls || ''); const f = $('#cfo-n'); }
+/* ---------- keep hand-written comments when the canvas regenerates the code ----------
+   A comment is anchored to the thing right after it: the next element's data-id (HTML) or the next rule header with its @media context (CSS).
+   After a regeneration it is put back in front of the same element / rule. If that anchor is gone the comment is appended at the end, never dropped. */
+function cssScan(src){
+  /* walk the CSS once: returns comments [{start,end,text,ctx}] and rule headers [{start,key}] (key = media context + selector) */
+  const cm = [], hd = [], stack = []; let i = 0, segStart = 0;
+  const ctx = () => stack.join(' > ');
+  while(i < src.length){
+    const c = src[i];
+    if(c === '/' && src[i + 1] === '*'){ const e = src.indexOf('*/', i + 2); const end = e < 0 ? src.length : e + 2; cm.push({start:i, end, text:src.slice(i, end), ctx:ctx()}); i = end; segStart = i; continue; }
+    if(c === '"' || c === "'"){ let j = i + 1; while(j < src.length && src[j] !== c){ if(src[j] === '\\') j++; j++; } i = j + 1; continue; }
+    if(c === '{'){ const raw = src.slice(segStart, i); const head = raw.replace(/\s+/g, ' ').trim(); const lead = raw.length - raw.trimStart().length; hd.push({start:segStart + lead, key:ctx() + '|' + head}); if(/^@media/i.test(head)) stack.push(head); else stack.push('{'); i++; segStart = i; continue; }
+    if(c === '}'){ stack.pop(); i++; segStart = i; continue; }
+    if(c === ';'){ i++; segStart = i; continue; }
+    i++;
+  }
+  return {cm, hd};
+}
+function carryCssComments(oldSrc, newSrc){
+  if(!oldSrc || oldSrc.indexOf('/*') < 0) return {text:newSrc, n:0};
+  const o = cssScan(oldSrc), nw = cssScan(newSrc); const have = new Set(nw.cm.map(c => c.text));
+  const at = new Map(); const tail = []; let n = 0;
+  o.cm.forEach(c => {
+    if(have.has(c.text)) return;
+    const nxt = o.hd.find(h => h.start >= c.end && h.key.split('|')[0] === c.ctx);
+    const between = nxt ? oldSrc.slice(c.end, nxt.start) : '';
+    const target = nxt && !/[{};]/.test(between.replace(/\/\*[\s\S]*?\*\//g, '')) ? nw.hd.find(h => h.key === nxt.key) : null;
+    if(target){ if(!at.has(target.start)) at.set(target.start, []); at.get(target.start).push(c.text); } else tail.push(c.text);
+    n++;
+  });
+  let out = newSrc; Array.from(at.keys()).sort((a, b) => b - a).forEach(p => { const ls = out.lastIndexOf('\n', p - 1) + 1; const ind = /^\s*/.exec(out.slice(ls, p))[0]; const pad = out.slice(ls, p).trim() ? '' : ind; out = out.slice(0, p) + at.get(p).join('\n' + pad) + '\n' + pad + out.slice(p); });
+  if(tail.length) out = out.replace(/\s*$/, '') + '\n' + tail.join('\n') + '\n';
+  return {text:out, n};
+}
+function carryHtmlComments(oldSrc, newSrc){
+  if(!oldSrc || oldSrc.indexOf('<!--') < 0) return {text:newSrc, n:0};
+  const cms = []; const re = /<!--[\s\S]*?(?:-->|$)/g; let m; while((m = re.exec(oldSrc))){ cms.push({start:m.index, end:m.index + m[0].length, text:m[0]}); }
+  const have = new Set(); const rn = /<!--[\s\S]*?-->/g; while((m = rn.exec(newSrc))) have.add(m[0]);
+  const at = new Map(), tail = []; let n = 0;
+  cms.forEach(c => {
+    if(have.has(c.text)) return;
+    /* anchor: the next start tag after the comment, if it carries a data-id */
+    const rest = oldSrc.slice(c.end); const t = /<([a-zA-Z][^\s>\/]*)([^>]*)>/.exec(rest); const idm = t && /data-id="([^"]+)"/.exec(t[2]);
+    let p = -1; if(idm){ const k = newSrc.indexOf('data-id="' + idm[1] + '"'); if(k >= 0) p = newSrc.lastIndexOf('<', k); }
+    if(p >= 0){ if(!at.has(p)) at.set(p, []); at.get(p).push(c.text); } else tail.push(c.text);
+    n++;
+  });
+  let out = newSrc; Array.from(at.keys()).sort((a, b) => b - a).forEach(p => { const ls = out.lastIndexOf('\n', p - 1) + 1; const pre = out.slice(ls, p); const ind = pre.trim() ? '' : pre; out = out.slice(0, p) + at.get(p).join('\n' + ind) + '\n' + ind + out.slice(p); });
+  if(tail.length) out = out.replace(/\s*$/, '') + '\n' + tail.join('\n') + '\n';
+  return {text:out, n};
+}
+code.carryComments = (oh, oc, nh, nc) => { const h = carryHtmlComments(oh, nh), c = carryCssComments(oc, nc); return {html:h.text, css:c.text, n:h.n + c.n}; };
 function generate(){
   const p = A.exportParts(); lastGen = {html:p.html, css:p.css};
-  ed.html.set(p.html + '\n'); ed.css.set(p.css); dirtyCode = false; A.codeStore = null; syncedSig = A.sig(A.snapshot());
-  setStatus('Synced with canvas', 'ok'); updatePreview(); runLint();
+  let hh = p.html + '\n', cc = p.css, kept = 0;
+  if(inited){ try{ const r = code.carryComments(ed.html.get(), ed.css.get(), hh, cc); hh = r.html; cc = r.css; kept = r.n; }catch(e){ kept = 0; } }
+  ed.html.set(hh); ed.css.set(cc); dirtyCode = false; syncedSig = A.sig(A.snapshot());
+  A.codeStore = kept ? {base:syncedSig, html:hh, css:cc} : null;
+  setStatus(kept ? 'Synced with canvas, ' + kept + (kept === 1 ? ' comment' : ' comments') + ' kept' : 'Synced with canvas', 'ok'); updatePreview(); runLint();
 }
 function loadStored(){ const c = A.codeStore; syncedSig = c.base; ed.html.set(c.html); ed.css.set(c.css); dirtyCode = false; setStatus('Your code is kept exactly as you wrote it', 'ok'); updatePreview(); runLint(); }
 function currentDoc(){

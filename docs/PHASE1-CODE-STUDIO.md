@@ -10,7 +10,7 @@
 - Hand-written code (including comments) is kept exactly while only code edits happen.
 
 ## Pinned limits (found by a key-level diff, now documented as tests)
-1. A canvas edit regenerates the code and drops hand-written comments. Needs a design study, not a patch.
+1. FIXED: a canvas edit used to regenerate the code and drop hand-written comments. Now `generate()` carries them over: a CSS comment is anchored to the rule header after it (with its @media context), an HTML comment to the `data-id` of the element after it. They are put back in front of the same rule/element. If that rule/element is gone, or nothing followed the comment, it is appended at the end, never dropped. The kept code is stored with the project so it survives save and reload. Tests: `tests/comment-preserve` (20). Not covered: comments inside an element's text or inside a single declaration list, and a comment whose rule was renamed (it moves to the end).
 2. (Fixed on branch `phase1-grpshift-wip`, not yet live; see `docs/DESIGN-GROUP-SHIFT-ROUNDTRIP.md`.) A group's tablet shift comes back from import as shifts on each child, not as a group override. The layout is identical, but the group-level override is gone after a code round trip.
 3. A text element's zero-width border colour comes back as its text colour. Invisible, since the width is 0.
 4. Shadow colours come back with spaces (`rgba(0, 0, 0, 0.3)`). Cosmetic.

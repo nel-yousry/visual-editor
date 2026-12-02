@@ -1,0 +1,61 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Hand-written comments survive a canvas edit. Pure merge function first (anchors, order, missing anchors, no duplicates), then the real UI path.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code);i++)await sleep(100);await sleep(1000);const A=W.A,D=W.document;
+ const cc=A.code.carryComments;
+ // ---- pure merge ----
+ const oc='/* top note */\n.e-a { color: red; }\n/* about b */\n.e-b { color: blue; }\n@media (max-width: 1024px) {\n  /* tablet a */\n  .e-a { left: 5px; }\n}\n/* the end */\n';
+ const nc='.e-a { color: green; }\n.e-b { color: blue; }\n@media (max-width: 1024px) {\n  .e-a { left: 9px; }\n}\n';
+ let r=cc('', oc, '', nc);
+ ok('css: comment lands before the same rule',/\/\* top note \*\/\n\.e-a \{ color: green/.test(r.css),r.css);
+ ok('css: second comment lands before its rule',/\/\* about b \*\/\n\.e-b/.test(r.css),r.css);
+ ok('css: comment inside @media stays inside, indented',/@media \(max-width: 1024px\) \{\n  \/\* tablet a \*\/\n  \.e-a \{ left: 9px/.test(r.css),r.css);
+ ok('css: trailing comment with no rule after it goes to the end',/\/\* the end \*\/\s*$/.test(r.css),r.css);
+ ok('css: count is 4',r.n===4,r.n);
+ const r2=cc('', oc, '', nc.replace('.e-b { color: blue; }\n',''));
+ ok('css: rule removed -> its comment is kept at the end, not dropped',/\/\* about b \*\//.test(r2.css),r2.css);
+ const r3=cc('', r.css, '', r.css);
+ ok('css: running the merge on already-merged code adds nothing (no duplicates)',r3.css===r.css&&r3.n===0,r3.css);
+ ok('css: code without comments is unchanged',cc('', '.e-a{color:red}', '', nc).css===nc,'changed');
+ // html
+ const oh='<div class="artboard">\n  <!-- hero -->\n  <div class="el" data-id="a1">A</div>\n  <!-- footer -->\n  <div class="el" data-id="b2">B</div>\n  <!-- last -->\n</div>';
+ const nh='<div class="artboard">\n  <div class="el" data-id="b2">B</div>\n  <div class="el" data-id="a1">A2</div>\n</div>';
+ const h=cc(oh,'',nh,'').html;
+ ok('html: comment goes in front of the element it was in front of, even after reorder',/<!-- hero -->\n  <div class="el" data-id="a1">A2/.test(h)&&/<!-- footer -->\n  <div class="el" data-id="b2">B/.test(h),h);
+ ok('html: comment with no element after it is kept at the end',/<!-- last -->\s*$/.test(h),h);
+ const h2=cc(oh,'',nh.replace(/<div class="el" data-id="a1">A2<\/div>\n/,''),'').html;
+ ok('html: element deleted -> comment kept at the end',/<!-- hero -->/.test(h2),h2);
+ // ---- UI path ----
+ A.state={name:'cp',artboard:{w:1280,h:800,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};
+ const a=A.newNode('rect');a.x=100;a.y=100;a.w=200;a.h=100;a.fill='#ff0000';
+ const b=A.newNode('rect');b.x=400;b.y=100;b.w=100;b.h=100;b.fill='#0000ff';
+ A.state.root.push(a,b);A.sel=[];A.histReset();A.resp.onLoad();A.refresh(true);
+ await A.setMode('code');
+ for(let i=0;i<100&&!(D.querySelector('#cp-css textarea')&&D.querySelector('#cp-css textarea').value);i++)await sleep(100);
+ const taH=D.querySelector('#cp-html textarea'),taC=D.querySelector('#cp-css textarea');
+ const sel='.e-'+b.id+' {';
+ const wc=taC.value.replace(sel,'/* keep: blue box */\n'+sel);
+ const wh=taH.value.replace('<div','<!-- my html note -->\n<div'); // before first element
+ ok('test setup: edits made',wc!==taC.value&&wh!==taH.value,'pattern not found');
+ taC.value=wc;taC.dispatchEvent(new Event('input',{bubbles:true}));taH.value=wh;taH.dispatchEvent(new Event('input',{bubbles:true}));
+ await sleep(200);D.querySelector('#code-apply').click();await sleep(1500);
+ ok('hand comments applied and kept as written',A.codeStore&&/keep: blue box/.test(A.codeStore.css)&&/my html note/.test(A.codeStore.html),'codeStore');
+ // canvas edit while in code mode
+ A.find(b.id).node.x=450;A.find(b.id).node.fill='#00aa00';A.commit();
+ for(let i=0;i<100&&/#0000ff/.test(taC.value);i++)await sleep(100);
+ ok('canvas edit reached the code',/#00aa00/.test(taC.value)&&/left: 450px/.test(taC.value),taC.value.slice(0,300));
+ ok('css comment is still there, in front of the same rule',new RegExp('/\\* keep: blue box \\*/\\n\\s*\\.e-'+b.id+' \\{').test(taC.value),taC.value);
+ ok('html comment is still there',/my html note/.test(taH.value),taH.value);
+ ok('status line says comments were kept',/comment/.test(D.querySelector('#code-status').textContent),D.querySelector('#code-status').textContent);
+ ok('nothing pending, and the kept comments are stored so they survive save/reload',A.codePending()===false&&A.codeStore&&/keep: blue box/.test(A.codeStore.css),'state');
+ // the merged code still imports cleanly (comments do not break parse)
+ const back=await A.code.parse(taH.value,taC.value);
+ ok('merged code imports back to the same canvas values',back.root&&back.root.length===2&&back.root[1].fill==='#00aa00'&&back.root[1].x===450,JSON.stringify(back.root&&back.root[1]&&{f:back.root[1].fill,x:back.root[1].x}));
+ // leave code mode, edit canvas in visual mode, come back
+ await A.setMode('visual');A.find(a.id).node.y=150;A.commit();await A.setMode('code');await sleep(600);
+ ok('leave code mode, edit on the canvas, come back: comments are still there',/keep: blue box/.test(taC.value)&&/my html note/.test(taH.value)&&/top: 150px/.test(taC.value),taC.value.slice(0,300));
+ await A.setMode('visual');
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

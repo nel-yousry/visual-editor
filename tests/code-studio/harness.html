@@ -2,7 +2,7 @@
 // Phase 1 gap: Code Studio two-way sync with hand-written code. Drives the REAL UI path (textareas + Apply button),
 // not just the parser: generated code reflects the canvas, hand edits apply to the canvas, hand-written code is kept
 // exactly (comments included) while only code edits happen, unsupported rules are named on the status line, and the
-// documented limitation is pinned: a canvas edit regenerates the code and drops hand-written comments.
+// a canvas edit regenerates the code and keeps hand-written comments.
 const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code);i++)await sleep(100);await sleep(1000);const A=W.A,D=W.document;
@@ -57,10 +57,10 @@ setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=
    ok('the generated css really contains a hover rule (so the next check means something)',/:hover/.test(p.css),'no hover rule generated');
    const rb=await A.code.parse(p.html,p.css);
    ok('the exporter hover rule for buttons is not reported',!(rb.unsupported||[]).some(x=>/top-level/.test(x)),J(rb.unsupported));}}
- // 4. documented limitation pinned: a canvas edit regenerates and drops hand-written comments
+ // 4. a canvas edit regenerates the code and keeps hand-written comments (see tests/comment-preserve)
  A.find(a.id).node.x=A.find(a.id).node.x+10;A.commit();
  for(let i=0;i<100&&taC.value===written;i++)await sleep(100);
- ok('canvas edit regenerates the code (documented: hand comments are dropped)',taC.value!==written&&!/my hand note/.test(taC.value),'still the hand-written code');
+ ok('canvas edit regenerates the code and the hand comment is kept',taC.value!==written&&/my hand note/.test(taC.value),'comment lost or code not regenerated');
  ok('regenerated code still reflects the canvas',/background: #00ff00/.test(taC.value),taC.value.slice(0,120));
  // 5. leave code mode cleanly
  await A.setMode('visual');
