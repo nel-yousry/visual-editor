@@ -11,7 +11,7 @@
 
 ## Pinned limits (found by a key-level diff, now documented as tests)
 1. A canvas edit regenerates the code and drops hand-written comments. Needs a design study, not a patch.
-2. A group's tablet shift comes back from import as shifts on each child, not as a group override. The layout is identical, but the group-level override is gone after a code round trip.
+2. (Fixed on branch `phase1-grpshift-wip`, not yet live; see `docs/DESIGN-GROUP-SHIFT-ROUNDTRIP.md`.) A group's tablet shift comes back from import as shifts on each child, not as a group override. The layout is identical, but the group-level override is gone after a code round trip.
 3. A text element's zero-width border colour comes back as its text colour. Invisible, since the width is 0.
 4. Shadow colours come back with spaces (`rgba(0, 0, 0, 0.3)`). Cosmetic.
 5. FIXED: top-level rules outside any `@media` block, such as a bare `.nope {}`, used to be ignored silently. They are now named on the status line as `<selector> (top-level rule)`. The exporter's own selectors (`*`, `body`, `.artboard`, `.el`, `.el[hidden]`, `.e-<id>`, `.e-<id>:hover`, `::before`, `::after`) are not reported, so the app's own generated code gives no false alarm. Every odd selector in a comma list is reported separately.

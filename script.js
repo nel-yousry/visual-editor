@@ -444,6 +444,10 @@ A.exportParts = function(opts={}){
     let attrs = ` class="${cls}" data-type="${n.type}" data-id="${n.id}" data-name="${A.escAttr(n.name)}"`;
     if(n.locked || path.some(p => p.locked)) attrs += ' data-locked="true"';
     if(groups) attrs += ` data-groups="${A.escAttr(groups)}"`;
+    /* data-grs: each ancestor group's own per-breakpoint shift/hide ("gid~tablet.dx=30;mobile.hid=1|gid2~..."), so a code round trip can
+       give the group its override back instead of baking it into every child. Old files without it import exactly as before. */
+    { const grs = path.filter(g => g.children && g.rs).map(g => { const parts = []; ['tablet', 'mobile'].forEach(bp => { const o = g.rs[bp]; if(!o) return; ['dx', 'dy'].forEach(k => { if(typeof o[k] === 'number' && isFinite(o[k])) parts.push(bp + '.' + k + '=' + o[k]); }); if(typeof o.hid === 'boolean') parts.push(bp + '.hid=' + (o.hid ? 1 : 0)); }); return parts.length ? g.id + '~' + parts.join(';') : ''; }).filter(Boolean).join('|');
+      if(grs) attrs += ` data-grs="${A.escAttr(grs)}"`; }
     if(n.visible === false || path.some(p => p.visible === false)) attrs += ' hidden';
     let tag = A.tagOf(n), inner = '';
     if(n.type === 'image'){
@@ -2298,8 +2302,13 @@ async function parse(html, css){
       if(type === 'frame' || type === 'container'){ n.pad = num(cs.paddingTop); n.ov = cs.overflow === 'hidden' ? 'hidden' : 'visible'; }
       // groups
       const gp = el.dataset.groups ? el.dataset.groups.split('|').filter(Boolean).map(s => { const i = s.indexOf(':'); return {id:s.slice(0, i), name:decodeURIComponent(s.slice(i + 1))}; }) : [];
-      let arr = root; gp.forEach(g => { let grp = arr[arr.length - 1]; if(!(grp && grp.children && grp.id === g.id)){ grp = {id:g.id, type:'group', name:g.name, visible:true, locked:false, children:[]}; arr.push(grp); } arr = grp.children; });
-      arr.push(n);
+      const gchain = [];
+      let arr = root; gp.forEach(g => { let grp = arr[arr.length - 1]; if(!(grp && grp.children && grp.id === g.id)){ grp = {id:g.id, type:'group', name:g.name, visible:true, locked:false, children:[]}; arr.push(grp); } gchain.push(grp); arr = grp.children; });
+      arr.push(n); byId.get(n.id).gs = gchain;
+      /* restore each group's own responsive shift/hide from data-grs (validated: known breakpoints, finite numbers, booleans only) */
+      if(el.dataset.grs){ el.dataset.grs.split('|').forEach(ent => { const t = ent.indexOf('~'); if(t < 1) return; const grp = gchain.find(x => x.id === ent.slice(0, t)); if(!grp) return;
+        ent.slice(t + 1).split(';').forEach(kv => { const m = /^(tablet|mobile)\.(dx|dy|hid)=(-?[\d.]+(?:e[-+]?\d+)?)$/i.exec(kv); if(!m) return; const val = m[2] === 'hid' ? (m[3] === '1') : parseFloat(m[3]); if(m[2] !== 'hid' && !isFinite(val)) return;
+          grp.rs = grp.rs || {}; grp.rs[m[1]] = grp.rs[m[1]] || {}; grp.rs[m[1]][m[2]] = val; }); }); }
       if(A.isCont(n)){ n.kids = []; Array.from(el.children).forEach(ch => { if(ch.dataset && ch.dataset.type) proc(ch, n.kids, n); }); }
     };
     Array.from(abEl.children).forEach(el => proc(el, root, null));
@@ -2342,6 +2351,11 @@ async function parse(html, css){
             if(st.objectFit && ['cover', 'contain', 'fill', 'none', 'scale-down'].includes(st.objectFit)) o.fit = st.objectFit;
             if(st.objectPosition){ const op = st.objectPosition.split(' ').map(parseFloat); if(op.length === 2 && isFinite(op[0]) && isFinite(op[1])){ o.px = op[0]; o.py = op[1]; } }
             if(st.boxShadow){ const L = A.parseShadows(st.boxShadow); if(st.boxShadow === 'none'){ o.sh = {x:0, y:0, b:0, c:'rgba(0,0,0,0.35)'}; o.shx = []; } else if(L.length){ o.sh = L[0]; o.shx = L.slice(1, 7); } } }
+          /* the leaf's CSS holds the shifted position: take the group's own shift (data-grs) back out so it is not baked into the child */
+          if(e.gs && e.gs.length && A.resp.groupAcc){ const acc = A.resp.groupAcc(e.gs, bp); const upr = bp === 'mobile' ? (n.rs && n.rs.tablet) : null;
+            if(acc.dx && o.x !== undefined){ o.x = A.round(o.x - acc.dx); if(o.x === (upr && upr.x !== undefined ? upr.x : n.x)) delete o.x; }
+            if(acc.dy && o.y !== undefined){ o.y = A.round(o.y - acc.dy); if(o.y === (upr && upr.y !== undefined ? upr.y : n.y)) delete o.y; }
+            if(acc.hid && o.hid === true) delete o.hid; }
           if(Object.keys(o).length){ n.rs = n.rs || {}; n.rs[bp] = Object.assign(n.rs[bp] || {}, o); }
         });
       });

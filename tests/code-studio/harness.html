@@ -22,7 +22,7 @@ setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=
  ok('round trip: text keeps font size, line height, colour, alignment',rb&&rb.fs===20&&rb.lh===1.6&&rb.color==='#123456'&&rb.ta==='center',J(rb&&{fs:rb.fs,lh:rb.lh,color:rb.color,ta:rb.ta}));
  ok('documented: zero-width border colour of text follows currentcolor (invisible, bw=0)',rb&&rb.bw===0&&rb.bc==='#123456',J(rb&&{bw:rb.bw,bc:rb.bc}));
  ok('round trip: group and both children survive',rg&&rg.children&&rg.children.length===2,J(rg&&rg.children&&rg.children.length));
- ok('documented limit: group tablet shift is baked into the children (x 500+30, 570+30) instead of kept as a group override',rg&&!(rg.rs&&rg.rs.tablet)&&rg.children[0].rs&&rg.children[0].rs.tablet.x===530&&rg.children[1].rs&&rg.children[1].rs.tablet.x===600,J(rg&&{g:rg.rs,c0:rg.children[0].rs,c1:rg.children[1].rs}));
+ ok('group tablet shift stays a group override after a code round trip (data-grs); children are not given baked x overrides',rg&&rg.rs&&rg.rs.tablet&&rg.rs.tablet.dx===30&&rg.children.every(k=>!(k.rs&&k.rs.tablet&&k.rs.tablet.x!==undefined)),J(rg&&{g:rg.rs,c0:rg.children[0].rs,c1:rg.children[1].rs}));
  // 2. enter code mode: editors generated from the canvas
  await A.setMode('code');
  for(let i=0;i<100&&!(D.querySelector('#cp-html textarea')&&D.querySelector('#cp-html textarea').value);i++)await sleep(100);

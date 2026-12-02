@@ -1,16 +1,24 @@
-# Design note (not implemented): keep a group's responsive shift through a code round trip
+# Group responsive shift through a code round trip (BRANCH ONLY: needs the owner's OK before it goes live)
 
-## Problem (pinned by `tests/code-studio`)
-A group's tablet/mobile shift (dx, dy, hid) is exported only as the resulting per-leaf CSS (`left`/`top` already shifted). The only group information in the HTML is `data-groups="id:name|..."`. On import, the children come back with per-child overrides (x 530, x 600) and the group's own override is gone. Layout is identical; the group-level edit is lost, so later moving the group at that breakpoint no longer moves the children together.
+Status: implemented and tested on branch `phase1-grpshift-wip`. NOT merged to main, NOT live, because it adds one attribute to the exported HTML.
 
-## Proposed approach
-1. Export: add one extra attribute on each leaf, `data-grs`, listing each ancestor group's overrides, for example `gid:tablet=dx30,dy0;mobile=hid1`. Old files without it import exactly as today.
-2. Import: when `data-grs` is present, rebuild each group's `rs`, then subtract the accumulated group shift from each leaf's imported x/y at that breakpoint. If the remainder equals the leaf's inherited value, drop the override.
-3. Tests: round trip with nested groups (shifts accumulate), a leaf with its own override on top of a group shift, a hidden group, mobile inheriting tablet, and old HTML without `data-grs`.
+## Problem (was pinned by `tests/code-studio`)
+A group's tablet/mobile shift (dx, dy, hide) was exported only as per-leaf CSS with the shift already added. After a code round trip the group lost its override and every child carried a baked-in x/y override, so moving the group at that breakpoint no longer moved the children together. The layout stayed identical; only the group-level edit was lost.
 
-## Risks to settle before building
-- Nested accumulation must match `gAcc` exactly, or leaves drift by the wrong amount.
-- Hand-edited CSS can disagree with `data-grs`; the CSS must win for leaf values, so the subtraction needs a clear rule for conflicts.
-- It changes the export format (an extra attribute), so it needs the owner's OK.
+## What changed
+- Export: each leaf under a shifted group gets `data-grs="gid~tablet.dx=30;tablet.dy=10;mobile.hid=1|gid2~..."`, one entry per ancestor group that has an override. Unshifted projects export exactly as before (no attribute).
+- Import: the entries restore each group's `rs` (validated: only tablet/mobile, dx/dy finite numbers, hid 0/1; anything else is ignored). The group's accumulated shift at that breakpoint (using the engine's own `groupAcc`, so nested groups add up the same way) is then subtracted from the child's imported x/y; a remainder equal to what the child inherits is dropped, and a child hide that the group already provides is dropped.
+- Old files without `data-grs` import exactly as before.
 
-Not started in code. Nothing here is deployed.
+## Tests: `tests/group-shift-roundtrip` (22 checks)
+Simple shift; nested groups accumulating; a child's own override on top of a group shift; mobile next to tablet overrides; a group hidden at mobile; old HTML without the attribute; hostile or broken attribute values (no throw, no override, no unknown keys); and a real Apply through Code Studio. Each case also checks rendering parity: the CSS and HTML re-exported from the re-imported model equal the original export. Run against the unmodified main script, 13 of these 22 fail (9 pass), so the suite does detect the old behaviour. `tests/code-studio` has one check changed from "pinned limit" to "fixed".
+
+Full regression on the branch: 18 suites green at 1300px and 412px.
+
+## Known limits
+- If a child is individually hidden at a breakpoint where its group is also hidden, the individual hide is dropped on import (the two cannot be told apart in CSS). Visible result is identical.
+- Hand-edited CSS wins for leaf values; `data-grs` is only used to separate the group part. If hand edits and `data-grs` disagree, children can end up with a small override that reflects the disagreement.
+- Only Chrome tested.
+
+## Decision needed from the owner
+This adds `data-grs` to exported HTML. Files exported by the new version carry it; older versions of the editor ignore it harmlessly. Merge to main only after the owner agrees.

@@ -1,0 +1,67 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// A group's own per-breakpoint shift/hide must survive export -> code -> import (data-grs), not get baked into children.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code);i++)await sleep(100);await sleep(1200);const A=W.A;
+ const mk=(x,y,name)=>{const n=A.newNode('rect');n.x=x;n.y=y;n.w=60;n.h=60;n.name=name;return n};
+ const load=root=>{A.state={name:'gs',artboard:{w:1280,h:800,bg:'#ffffff',name:'Artboard'},canvasBg:'',root};A.sel=[];A.histReset();A.resp.onLoad();A.refresh(true)};
+ const leaves=(arr,out=[])=>{arr.forEach(n=>n.children?leaves(n.children,out):out.push(n));return out};
+ const rt=async(html,css)=>{const parts=html===undefined?A.exportParts():{html,css};return {parts,res:await A.code.parse(parts.html,parts.css)}};
+ // export of a re-imported model must equal the original export: rendering parity, not just field equality
+ const sameCss=async(res)=>{const orig=A.exportParts();const keep=A.state.root;A.state.root=res.root;A.resp.onLoad();const re=A.exportParts();A.state.root=keep;A.resp.onLoad();return {same:orig.css===re.css&&orig.html===re.html,orig,re}};
+ // 1. simple group shift
+ const c1=mk(500,100,'c1'),c2=mk(600,100,'c2');const g=A.newGroup([c1,c2],'G');g.rs={tablet:{dx:30,dy:10}};
+ load([g]);
+ let {parts,res}=await rt();
+ ok('export carries a data-grs attribute for the shifted group',/data-grs="[^"]*tablet\.dx=30/.test(parts.html),parts.html.slice(0,400));
+ let rg=res.root[0];
+ ok('import gives the group its tablet shift back (dx 30, dy 10)',rg&&rg.rs&&rg.rs.tablet&&rg.rs.tablet.dx===30&&rg.rs.tablet.dy===10,J(rg&&rg.rs));
+ ok('children are NOT given baked-in overrides',rg&&rg.children.every(k=>!(k.rs&&k.rs.tablet&&(k.rs.tablet.x!==undefined||k.rs.tablet.y!==undefined))),J(rg&&rg.children.map(k=>k.rs)));
+ let sc=await sameCss(res);ok('re-exported CSS and HTML equal the original (rendering parity)',sc.same,'differs');
+ // 2. nested groups accumulate
+ const n1=mk(100,300,'n1'),n2=mk(200,300,'n2'),n3=mk(300,300,'n3');const inner=A.newGroup([n1,n2],'Inner');inner.rs={tablet:{dx:20}};const outer=A.newGroup([inner,n3],'Outer');outer.rs={tablet:{dx:10,dy:5}};
+ load([outer]);({parts,res}=await rt());
+ const ro=res.root[0],ri=ro.children.find(k=>k.children);
+ ok('nested: outer shift restored (dx 10, dy 5)',ro.rs&&ro.rs.tablet&&ro.rs.tablet.dx===10&&ro.rs.tablet.dy===5,J(ro.rs));
+ ok('nested: inner shift restored (dx 20)',ri&&ri.rs&&ri.rs.tablet&&ri.rs.tablet.dx===20,J(ri&&ri.rs));
+ ok('nested: no leaf carries a baked x override',leaves(res.root).every(k=>!(k.rs&&k.rs.tablet&&k.rs.tablet.x!==undefined)),J(leaves(res.root).map(k=>k.rs)));
+ sc=await sameCss(res);ok('nested: re-export equals the original',sc.same,'differs');
+ // 3. leaf own override on top of a group shift
+ const o1=mk(500,100,'o1'),o2=mk(600,100,'o2');o1.rs={tablet:{x:700}};const go=A.newGroup([o1,o2],'GO');go.rs={tablet:{dx:30}};
+ load([go]);({parts,res}=await rt());
+ const lo1=leaves(res.root).find(k=>k.name==='o1'),lo2=leaves(res.root).find(k=>k.name==='o2');
+ ok('own override kept on top of the group shift (leaf x 700, group dx 30)',lo1&&lo1.rs&&lo1.rs.tablet&&lo1.rs.tablet.x===700&&res.root[0].rs.tablet.dx===30,J({l:lo1&&lo1.rs,g:res.root[0].rs}));
+ ok('sibling without an own override has none',lo2&&!(lo2.rs&&lo2.rs.tablet&&lo2.rs.tablet.x!==undefined),J(lo2&&lo2.rs));
+ sc=await sameCss(res);ok('own override: re-export equals the original',sc.same,'differs');
+ // 4. mobile inherits tablet, mobile overrides, hidden group
+ const m1=mk(500,100,'m1'),m2=mk(600,100,'m2');const gm=A.newGroup([m1,m2],'GM');gm.rs={tablet:{dx:30},mobile:{dy:15,hid:false}};
+ load([gm]);({parts,res}=await rt());
+ const rm=res.root[0];
+ ok('mobile group override restored next to the tablet one',rm.rs&&rm.rs.tablet&&rm.rs.tablet.dx===30&&rm.rs.mobile&&rm.rs.mobile.dy===15,J(rm.rs));
+ sc=await sameCss(res);ok('mobile: re-export equals the original',sc.same,'differs');
+ const h1=mk(500,100,'h1'),h2=mk(600,100,'h2');const gh=A.newGroup([h1,h2],'GH');gh.rs={mobile:{hid:true}};
+ load([gh]);({parts,res}=await rt());
+ ok('hidden-at-mobile group restored as a group hide',res.root[0].rs&&res.root[0].rs.mobile&&res.root[0].rs.mobile.hid===true,J(res.root[0].rs));
+ ok('children get no individual hide override',leaves(res.root).every(k=>!(k.rs&&k.rs.mobile&&k.rs.mobile.hid)),J(leaves(res.root).map(k=>k.rs)));
+ sc=await sameCss(res);ok('hidden group: re-export equals the original',sc.same,'differs');
+ // 5. old HTML without data-grs still imports (children keep baked overrides, no crash)
+ load([g]);const full=A.exportParts();const old=full.html.replace(/ data-grs="[^"]*"/g,'');
+ ok('the stripped html really has no data-grs',!/data-grs/.test(old)&&/data-grs/.test(full.html),'strip failed');
+ const oldRes=await A.code.parse(old,full.css);const oldLeaves=leaves(oldRes.root);
+ ok('old file without data-grs: children keep their shifted positions as overrides (previous behaviour)',oldLeaves.every(k=>k.rs&&k.rs.tablet&&typeof k.rs.tablet.x==='number'),J(oldLeaves.map(k=>k.rs)));
+ ok('old file without data-grs: the group gets no override',!(oldRes.root[0].rs),J(oldRes.root[0].rs));
+ // 6. hostile or broken data-grs is ignored safely
+ const bad=full.html.replace(/data-grs="[^"]*"/g,'data-grs="nope~tablet.dx=abc;desktop.dx=5;tablet.evil=1;tablet.dx=1e999|garbage|~tablet.dx=3"');
+ let threw=false,badRes=null;try{badRes=await A.code.parse(bad,full.css)}catch(e){threw=String(e)}
+ ok('invalid data-grs does not throw',threw===false,threw);
+ ok('invalid data-grs produces no group override and no unknown keys',badRes&&!badRes.root[0].rs,J(badRes&&badRes.root[0].rs));
+ // 7. through the real Code Studio apply: group override survives apply and the model is editable afterwards
+ load([g]);await A.setMode('code');for(let i=0;i<100&&!(W.document.querySelector('#cp-html textarea')&&W.document.querySelector('#cp-html textarea').value);i++)await sleep(100);
+ const ta=W.document.querySelector('#cp-html textarea');ta.value=ta.value+'\n';ta.dispatchEvent(new Event('input',{bubbles:true}));await sleep(200);
+ W.document.querySelector('#code-apply').click();for(let i=0;i<100;i++){await sleep(100);const s=W.document.querySelector('#code-status');if(s&&/Applied|Could not/.test(s.textContent))break}
+ const applied=A.state.root.find(n=>n.children);
+ ok('after a real Apply the group still has its tablet shift',applied&&applied.rs&&applied.rs.tablet&&applied.rs.tablet.dx===30,J(applied&&applied.rs));
+ await A.setMode('visual');
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
