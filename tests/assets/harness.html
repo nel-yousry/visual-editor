@@ -7,7 +7,6 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 window.addEventListener('error',e=>{R.push({name:'PAGE ERROR',pass:false,detail:String(e.message)});flush()});window.addEventListener('unhandledrejection',e=>{R.push({name:'UNHANDLED',pass:false,detail:String(e.reason&&e.reason.stack||e.reason)});flush()});
 const png=(w,h,color,name)=>new Promise(res=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.fillStyle=color;x.fillRect(0,0,w,h);c.toBlob(b=>res(new File([b],name,{type:'image/png'})),'image/png')});
 function idbHas(id){return new Promise(res=>{const rq=indexedDB.open('atelier-editor',1);rq.onsuccess=()=>{try{const db=rq.result;const names=[...db.objectStoreNames];const t=db.transaction(names[0],'readonly');const g=t.objectStore(names[0]).get(id);g.onsuccess=()=>res(!!g.result);g.onerror=()=>res(null)}catch(e){res(null)}};rq.onerror=()=>res(null)})}
-setTimeout(()=>{if(document.title!=='done'){R.push({name:'WATCHDOG: harness stalled after the last listed check',pass:false,detail:'stalled'});document.getElementById('out').textContent=JSON.stringify(R);}},60000);
 setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code&&W.A.idb);i++)await sleep(100);await sleep(1200);const A=W.A;
  A.state={name:'as',artboard:{w:1000,h:700,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};A.sel=[];A.histReset();A.refresh(true);
  ok('stage: booted',true);const base=A.assets.length;

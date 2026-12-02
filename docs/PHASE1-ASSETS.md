@@ -12,8 +12,8 @@
 - Deleting a USED asset hides it and keeps it (still in IndexedDB); deleting an UNUSED asset removes it, parks it in the undo trash and removes it from IndexedDB.
 - Re-importing a hidden asset un-hides and reuses it; garbage collection keeps a hidden asset that is still used.
 
-## Known harness flake
-The SVG import step stalled once in about five headless runs at the 412px window (image decode of the SVG never returned); the next three runs were clean. The harness has a watchdog that reports "stalled" instead of hanging, so it cannot pass by accident. A re-run is the check. The cause was not investigated further.
+## Harness note
+An early version of this harness had a 60-second stall watchdog. It was removed: Chrome's virtual time fires that timer almost immediately while real async work (image decode, IndexedDB) is still pending, so the watchdog fired mid-run and reported a false stall. The shared runner already prints "NO RESULT (harness did not finish)" on a real hang, which is the correct signal. Nine consecutive clean runs (six at 1300px, three at 412px) after the removal.
 
 ## Not covered
 Replace and crop UI flows, folders, tags, favourites and the thumbnail queue.
