@@ -1,0 +1,63 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Flex layout frames (lay).
+// Real editor in Chrome: model, CSS export (rendered), old-project compatibility, import, undo/redo, inspector UI, untrusted data.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;
+const nsh=s=>s==='none'?0:s.split(/,(?![^(]*\))/).length;
+let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode('rect');n.x=100;n.y=100;A.state.root.push(n);const m=A.newNode('rect');m.x=400;m.y=100;A.state.root.push(m);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+async function renderAt(html,vw){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
+ await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type=rect]');return {fr,cs:fr.contentWindow.getComputedStyle(el)}}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A,d=W.document;
+
+
+ const mk=(lay)=>{A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+  const f=A.newNode('frame');f.x=100;f.y=100;f.w=500;f.h=300;f.pad=10;f.bw=0;if(lay)f.lay=lay;
+  const ks=[0,1,2].map(i=>{const k=A.newNode('rect');k.w=100;k.h=50+i*20;k.x=100+10+i*150;k.y=110;k.fill='#'+i+'0'+i+'0'+i+'0';return k});f.kids=ks;A.state.root.push(f);A.sel=[f.id];A.histReset();A.resp.onLoad();A.refresh(true);return {f,ks}};
+ const px=el=>el.getBoundingClientRect();
+ const dom=id=>W.document.querySelector('.el[data-id="'+id+'"]');
+ // old project
+ {const {f}=mk();const css=A.exportParts().css;ok('no lay: no flex in export',!css.includes('display: flex')&&!css.includes('flex-direction'),css.slice(0,200));ok('no lay: no field',f.lay===undefined,'');
+  ok('no lay: children absolute',/position: absolute/.test(css)&&(css.match(/position: relative/g)||[]).length===1,'');}
+ // validator
+ ok('cleanLay rejects junk',A.cleanLay(null)===null&&A.cleanLay('x')===null&&A.cleanLay({m:'grid'})===null&&A.cleanLay([])===null,'');
+ ok('cleanLay clamps and defaults',J(A.cleanLay({m:'flex',dir:'zzz',gap:9999,ai:'bad',jc:'between'}))==='{"m":"flex","dir":"row","gap":400,"ai":"start","jc":"between"}',J(A.cleanLay({m:'flex',dir:'zzz',gap:9999,ai:'bad',jc:'between'})));
+ ok('cleanLay NaN gap',A.cleanLay({m:'flex',gap:'x'}).gap===0,'');
+ // export css
+ {const {f,ks}=mk({m:'flex',dir:'row',gap:20,ai:'start',jc:'start'});A.commit();const p=A.exportParts();const fc=p.css.match(new RegExp('\\.'+A.classOf(f)+' \\{[^}]*\\}'))[0];
+  ok('frame exports flex row + gap',fc.includes('display: flex;')&&fc.includes('flex-direction: row;')&&fc.includes('gap: 20px;'),fc);
+  const kc=p.css.match(new RegExp('\\.'+A.classOf(ks[0])+' \\{[^}]*\\}'))[0];ok('child has no left/top and is relative',!kc.includes('left:')&&!kc.includes('top:')&&kc.includes('position: relative;'),kc);
+  // canvas geometry == exported page geometry
+  for(const vw of [1300,900,500]){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:900px;border:0';document.body.appendChild(fr);await new Promise(r=>{fr.onload=r;fr.srcdoc=A.standaloneHTML()});
+   const d2=fr.contentDocument;const fe=d2.querySelector('[data-id="'+f.id+'"]').getBoundingClientRect();const rs=ks.map(k=>{const r=d2.querySelector('[data-id="'+k.id+'"]').getBoundingClientRect();return [Math.round(r.left-fe.left),Math.round(r.top-fe.top)]});
+   const cf=px(dom(f.id));const cz=cf.width/f.w;const cs=ks.map(k=>{const r=px(dom(k.id));return [Math.round((r.left-cf.left)/cz),Math.round((r.top-cf.top)/cz)]});
+   ok('canvas == export geometry at '+vw+'px',J(rs)===J(cs),J(rs)+' vs '+J(cs));
+   if(vw===1300)ok('row layout: 10 pad, 20 gap',J(rs)==='[[10,10],[130,10],[250,10]]',J(rs));fr.remove();}
+  ok('model x/y read back from canvas',J(ks.map(k=>[k.x,k.y]))==='[[110,110],[230,110],[350,110]]',J(ks.map(k=>[k.x,k.y])));}
+ // column + center + between
+ {const {f,ks}=mk({m:'flex',dir:'column',gap:0,ai:'center',jc:'between'});A.commit();A.refresh(true);const cf=px(dom(f.id)),z=cf.width/f.w;const r0=px(dom(ks[0].id));
+  ok('column+center: first child centred horizontally',Math.abs(((r0.left-cf.left)+r0.width/2)/z-250)<1.5,((r0.left-cf.left)/z)+'');
+  const r2=px(dom(ks[2].id));ok('between: last child ends at bottom padding',Math.abs((cf.bottom-r2.bottom)/z-10)<1.5,((cf.bottom-r2.bottom)/z)+'');}
+ // untrusted
+ {const {f}=mk({m:'flex',dir:'row',gap:5,ai:'start;}x{',jc:'start'});A.commit();ok('hostile ai replaced by default',!A.exportParts().css.includes('x{'),'');
+  const st=JSON.parse(JSON.stringify(A.state));st.root[0].lay={m:'flex',dir:'column',gap:'1;}',ai:'stretch',jc:'center'};const n2=A.normalizeState(st);ok('normalize cleans lay',J(n2.root[0].lay)==='{"m":"flex","dir":"column","gap":0,"ai":"stretch","jc":"center"}',J(n2.root[0].lay));
+  const st3=JSON.parse(JSON.stringify(A.state));st3.root[0].kids[0].lay={m:'flex'};const n3=A.normalizeState(st3);ok('lay on non-container dropped',n3.root[0].kids[0].lay===undefined,'');}
+ // responsive overrides ignored for layout children
+ {const {f,ks}=mk({m:'flex',dir:'row',gap:20,ai:'start',jc:'start'});ks[1].rs={tablet:{x:300,y:300}};A.commit();const css=A.exportParts().css;const i=css.indexOf('@media');const mq=i<0?'':css.slice(i);
+  ok('tablet x/y override not emitted inside layout frame',!new RegExp('\\.'+A.classOf(ks[1])+' \\{[^}]*left').test(mq),mq.slice(0,300));}
+ // undo
+ {const {f}=mk();A.commit();f.lay={m:'flex',dir:'row',gap:8,ai:'start',jc:'start'};A.commit();A.undo();ok('undo removes lay',A.find(f.id).node.lay===undefined,'');A.redo();ok('redo restores lay',!!A.find(f.id).node.lay,'');}
+ // code studio round trip
+ {const {f,ks}=mk({m:'flex',dir:'column',gap:16,ai:'center',jc:'between'});A.commit();A.refresh(true);const p=A.exportParts();const r=await A.code.parse(p.html,p.css);const fr=[];A.walk(r.root,x=>{if(x.type==='frame')fr.push(x)});
+  ok('code studio keeps layout',fr.length===1&&fr[0].lay&&J(fr[0].lay)===J(A.cleanLay(f.lay)),J(fr.map(x=>x.lay)));
+  const kids=fr[0]?fr[0].kids:[];ok('code studio keeps 3 children in order',kids.length===3&&kids[0].h===50&&kids[2].h===90,J(kids.map(k=>k.h)));
+  // re-export of imported state is the same CSS
+  const keep=A.state;A.state=A.normalizeState(r);A.histReset();A.resp.onLoad();A.refresh(true);const p2=A.exportParts();ok('round trip re-export css has flex column + gap 16',/flex-direction: column;/.test(p2.css)&&/gap: 16px;/.test(p2.css),'');A.state=keep;}
+ // UI
+ {const {f}=mk();A.sel=[f.id];A.refresh(true);const box=W.document.getElementById('lay-box');ok('layout controls exist and show for frames',!!box&&!box.hidden,'');
+  if(box){const sel=box.querySelector('[data-lay=m]');sel.value='row';sel.dispatchEvent(new W.Event('change',{bubbles:true}));ok('choosing Row sets lay',A.find(f.id).node.lay&&A.find(f.id).node.lay.dir==='row',J(A.find(f.id).node.lay));
+   const g=box.querySelector('[data-lay=gap]');g.value='24';g.dispatchEvent(new W.Event('change',{bubbles:true}));ok('gap input sets gap',A.find(f.id).node.lay.gap===24,J(A.find(f.id).node.lay));
+   sel.value='off';sel.dispatchEvent(new W.Event('change',{bubbles:true}));ok('Off removes lay',A.find(f.id).node.lay===undefined,'');}}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

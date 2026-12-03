@@ -490,6 +490,16 @@ A.shiftRt = (n, oldT, newT) => { if(!Array.isArray(n.rt)) return; oldT = String(
   const ms = x => x <= p ? x : x >= oldEnd ? x + d : p, me = x => x <= p ? x : x >= oldEnd ? x + d : newEnd;
   const r2 = n.rt.map(r => Object.assign({}, r, {s:ms(r.s), e:me(r.e)})).filter(r => r.e > r.s); const c = A.cleanRt(r2, newT.length); if(c) n.rt = c; else delete n.rt; };
 /* ---------- CSS generation (single source for canvas + export) ---------- */
+/* Auto layout (stage 2): optional frame/container field lay = {m:'flex', dir:'row'|'column', gap, ai, jc}. Without it nothing changes. With it the frame is a real CSS flex
+   container (canvas and export use the same CSS) and its children are laid out by the browser: they lose left/top and keep their own width/height. */
+A.cleanLay = l => { if(!l || typeof l !== 'object' || Array.isArray(l) || l.m !== 'flex') return null; const g = +l.gap;
+  return {m:'flex', dir:l.dir === 'column' ? 'column' : 'row', gap:isFinite(g) ? Math.min(400, Math.max(0, Math.round(g))) : 0,
+    ai:['start', 'center', 'end', 'stretch'].includes(l.ai) ? l.ai : 'start', jc:['start', 'center', 'end', 'between'].includes(l.jc) ? l.jc : 'start'}; };
+A.layOf = n => (A.isCont(n) ? A.cleanLay(n.lay) : null);
+A.layCss = (n, par, p) => { const l = A.layOf(n);
+  if(l){ p['display'] = 'flex'; p['flex-direction'] = l.dir; if(l.gap) p['gap'] = l.gap + 'px'; p['align-items'] = l.ai === 'start' ? 'flex-start' : l.ai === 'end' ? 'flex-end' : l.ai; p['justify-content'] = l.jc === 'start' ? 'flex-start' : l.jc === 'end' ? 'flex-end' : l.jc === 'between' ? 'space-between' : 'center'; }
+  if(par && A.layOf(par)){ delete p['left']; delete p['top']; p['position'] = 'relative'; p['flex'] = 'none'; }
+  return p; };
 A.cssProps = function(n, par){
   const p = {}; const og = A.originOf(par);
   p['position'] = 'absolute'; p['left'] = A.round(n.x - og.x) + 'px'; p['top'] = A.round(n.y - og.y) + 'px';
@@ -790,6 +800,10 @@ A.renderOverlay = function(){
 /* ---------- refresh ---------- */
 let liveRaf = 0;
 A.live = function(){ if(liveRaf) return; liveRaf = requestAnimationFrame(() => { liveRaf = 0; A.renderCanvas(); A.renderOverlay(); A.ui.renderInspector(); A.ui.renderFloat(); }); };
+{ const rc0 = A.renderCanvas; A.renderCanvas = function(){ const r = rc0.apply(this, arguments);
+    /* children of a layout frame: read the browser's real positions back into x/y so selection boxes, alignment and snapping see where they are drawn */
+    A.walk(A.state.root, (n, arr, i, parent, path) => { if(!A.layOf(n) || !n.kids) return; const og = A.originOf(n); n.kids.forEach(k => { const d = domMap.get(k.id); if(!d || k.rot || !d.offsetParent) return; const x = A.round(og.x + d.offsetLeft), y = A.round(og.y + d.offsetTop); if(k.x !== x) k.x = x; if(k.y !== y) k.y = y; }); });
+    return r; }; }
 A.refresh = function(full){
   A.renderCanvas(); A.renderOverlay(); A.ui.renderLayers(); A.ui.renderInspector(); A.ui.renderToolbar(); A.ui.renderFloat(); A.ui.scheduleAssets();
   if(A.code) A.code.onStateChanged();
@@ -1986,6 +2000,16 @@ function buildInspector(){
   s = section('frame', 'Frame');
   s.appendChild(row('Overflow', selectField('ov', [['visible','Show'],['hidden','Clip']], 'Overflow')));
   s.appendChild(row('Padding', numField('', 'pad', {min:0, aria:'Frame padding', unit:'px', key:'f'})));
+  { const g = document.createElement('div'); g.id = 'lay-box'; g.className = 'row'; g.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:end';
+    const sel = (k, lab, opts) => `<label class="fld" style="display:flex;flex-direction:column;font-size:11px;gap:2px">${lab}<select data-lay="${k}" aria-label="${lab}">${opts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select></label>`;
+    g.innerHTML = '<span class="lbl2" style="grid-column:1/-1">Auto layout</span>' + sel('m', 'Layout', [['off', 'Off (free)'], ['row', 'Row'], ['column', 'Column']]) +
+      '<label class="fld" style="display:flex;flex-direction:column;font-size:11px;gap:2px">Gap (px)<input type="number" min="0" max="400" step="1" data-lay="gap" aria-label="Layout gap"></label>' +
+      sel('ai', 'Align', [['start', 'Start'], ['center', 'Center'], ['end', 'End'], ['stretch', 'Stretch']]) + sel('jc', 'Distribute', [['start', 'Start'], ['center', 'Center'], ['end', 'End'], ['between', 'Space between']]);
+    const q = k => g.querySelector('[data-lay=' + k + ']');
+    g.addEventListener('change', () => { const ts = targets().filter(t => A.isCont(t)); if(!ts.length) return; const m = q('m').value;
+      ts.forEach(t => { if(m === 'off'){ delete t.lay; return; } const o = A.cleanLay(t.lay) || {m:'flex', dir:'row', gap:0, ai:'start', jc:'start'}, gv = parseFloat(q('gap').value);
+        t.lay = A.cleanLay({m:'flex', dir:m, gap:isNaN(gv) ? o.gap : gv, ai:q('ai').value, jc:q('jc').value}); }); A.commit(); });
+    s.appendChild(g); }
   host.appendChild(s);
 
   // image
@@ -2097,6 +2121,9 @@ ui.renderInspector = function(){
   { const rb = $('#font-remove'); if(rb){ const fam = (has && first && A.TYPES[first.type].textual) ? A.fontFamilyOf(first.ff) : ''; const own = fam && A.cleanFonts(A.state.fonts).some(f => f.family === fam); rb.hidden = !own; rb.dataset.family = own ? fam : ''; } }
   S.shadows2.hidden = !(single && !first.children && first.type !== 'line'); if(!S.shadows2.hidden) renderShadows2(first);
   { const ic = $('#sh-inset'); if(ic) ic.checked = !!(has && first.sh && first.sh.i === true); }
+  { const lb = $('#lay-box'); if(lb){ const cs = leaves.filter(l => A.isCont(l)); lb.hidden = !has || !cs.length; const l = cs.length ? A.cleanLay(cs[0].lay) : null; const q = k => lb.querySelector('[data-lay=' + k + ']');
+      if(document.activeElement !== q('m')) q('m').value = l ? l.dir : 'off'; if(document.activeElement !== q('gap')) q('gap').value = l ? l.gap : 0; if(document.activeElement !== q('ai')) q('ai').value = l ? l.ai : 'start'; if(document.activeElement !== q('jc')) q('jc').value = l ? l.jc : 'start';
+      ['gap', 'ai', 'jc'].forEach(k => { q(k).disabled = !l; }); } }
   { const fb = $('#flt-box'); if(fb){ fb.hidden = !has || leaves.some(l => l.type === 'line'); const f = (has && A.cleanFlt(first.flt)) || {}; fb.querySelectorAll('.flt-in').forEach(i => { if(document.activeElement !== i) i.value = f[i.dataset.k] !== undefined ? f[i.dataset.k] : A.FLT[i.dataset.k][4]; }); } }
   { const gb = $('#grad-box'); if(gb){ gb.hidden = !(single && !first.children && first.type !== 'line'); const g = (single && A.gradOk(first.grad)) ? first.grad : null; const set = (id, v) => { const e = $(id); if(e && document.activeElement !== e) e.value = v; }; set('#grad-k', g ? g.k : ''); set('#grad-a', g ? g.a : 90); set('#grad-c1', g ? toHex(g.c1) : '#7b8bff'); set('#grad-c2', g ? toHex(g.c2) : '#ffffff'); } }
   if(has){
@@ -2584,6 +2611,9 @@ async function parse(html, css){
       if(type === 'polygon'){ n.sides = parseInt(el.dataset.sides) || 5; n.clip = ''; }
       n.bs = ['dashed','dotted','double'].includes(cs.borderTopStyle) ? cs.borderTopStyle : 'solid';
       if(type === 'frame' || type === 'container'){ n.pad = num(cs.paddingTop); n.ov = cs.overflow === 'hidden' ? 'hidden' : 'visible'; }
+      if((type === 'frame' || type === 'container') && cs.display === 'flex' && /^(row|column)$/.test(cs.flexDirection) && Array.from(el.children).some(c => { const pc = w.getComputedStyle(c).position; return pc !== 'absolute' && pc !== 'fixed'; })){
+        const gp = parseFloat(cs.columnGap || cs.gap), ai = cs.alignItems, jc = cs.justifyContent;
+        const lay = A.cleanLay({m:'flex', dir:cs.flexDirection, gap:isNaN(gp) ? 0 : gp, ai:ai === 'flex-start' || ai === 'normal' ? 'start' : ai === 'flex-end' ? 'end' : ai, jc:jc === 'flex-end' ? 'end' : jc === 'space-between' ? 'between' : jc === 'center' ? 'center' : 'start'}); if(lay) n.lay = lay; }
       // groups
       const gp = el.dataset.groups ? el.dataset.groups.split('|').filter(Boolean).map(s => { const i = s.indexOf(':'); return {id:s.slice(0, i), name:decodeURIComponent(s.slice(i + 1))}; }) : [];
       const gchain = [];
@@ -2775,6 +2805,7 @@ A.normalizeState = function(p){
   A.walk(st.root, n => { if(n.rs !== undefined){ const c = n.children ? cleanRsGroup(n.rs) : A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; }
     if(n.shx !== undefined){ const x = cleanShx(n.shx); if(x.length) n.shx = x; else delete n.shx; }
     if(n.sh !== undefined && n.type !== 'group'){ const c = cleanSh(n.sh); n.sh = c || {x:0, y:0, b:0, c:'rgba(0,0,0,0.35)'}; }
+    if(n.lay !== undefined){ const c = A.isCont(n) ? A.cleanLay(n.lay) : null; if(c) n.lay = c; else delete n.lay; }
     if(n.rt !== undefined){ const c = (typeof n.text === 'string') ? A.cleanRt(n.rt, n.text.length) : null; if(c) n.rt = c; else delete n.rt; }
     if(n.flt !== undefined){ const f = A.cleanFlt(n.flt); if(f) n.flt = f; else delete n.flt; }
     if(n.grad !== undefined){ if(A.gradOk(n.grad)) n.grad = {k:n.grad.k, a:A.clamp(n.grad.a, 0, 360), c1:n.grad.c1.trim(), c2:n.grad.c2.trim()}; else delete n.grad; } });
@@ -2883,7 +2914,7 @@ A.exportParts = function(){
 /* Step 2 properties: the CSS for a breakpoint is the difference between the element's generated CSS at that breakpoint and at the one above it
    (base for tablet, tablet for mobile), limited to the properties Step 2 adds. A property that disappears gets its CSS default. */
 const origProps = A.cssProps;
-A.cssProps = function(n, par){ const p = origProps.apply(this, arguments); if(n.hid){ if(!A.__exporting) p.opacity = 0.18; else p.display = 'none'; } return p; };
+A.cssProps = function(n, par){ const p = A.layCss(n, par, origProps.apply(this, arguments)); if(n.hid){ if(!A.__exporting) p.opacity = 0.18; else p.display = 'none'; } return p; };
 const NEWCSS = ['transform', 'color', 'background', 'border', 'border-radius', 'line-height', 'text-align', 'object-fit', 'object-position', 'box-shadow'];
 const CSS_OFF = {'transform':'none', 'border-radius':'0', 'box-shadow':'none', 'background':'none'};
 function nodeAt(n, ctx){
@@ -2918,8 +2949,9 @@ function mediaCSS(st){
       if(o || acc.dx || acc.dy || acc.hid || effX !== upX || effY !== upY || hidE !== hidUp){
         const par = A.parentBox(path); const og = A.originOf(par); const p = {};
         if(o2) Object.assign(p, newPropCSS(n, bp, par));
-        if(effX !== upX) p.left = A.round(effX - og.x) + 'px';
-        if(effY !== upY) p.top = A.round(effY - og.y) + 'px';
+        const inLay = !!(par && A.layOf(par));
+        if(effX !== upX && !inLay) p.left = A.round(effX - og.x) + 'px';
+        if(effY !== upY && !inLay) p.top = A.round(effY - og.y) + 'px';
         if(o){
           if(o.w !== undefined) p.width = A.round(o.w) + 'px'; if(o.h !== undefined) p.height = A.round(o.h) + 'px';
           if(o.fs !== undefined && A.TYPES[n.type].textual) p['font-size'] = o.fs + 'px';

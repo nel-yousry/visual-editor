@@ -30,3 +30,6 @@ Low if the field is optional and normalizeState drops invalid `lay`. The risk is
 
 ## Recommendation
 Do it after rich text spans, as stage 2 first on a side branch. Estimated effort: larger than all features shipped on Dec 3 together.
+
+## Stage 2 status (shipped)
+Frames and containers take an optional `lay` = {m:'flex', dir, gap, ai, jc}. Canvas and export use the same flex CSS; children lose left/top; the canvas reads the browser's real positions back into x/y. Responsive x/y overrides are ignored for layout children. Code Studio import recognises a flex frame whose children are not absolute. Limits: dragging a child inside a layout frame snaps back (reorder by drag is stage 4); no wrap, no grid, no margins yet (stage 3).
