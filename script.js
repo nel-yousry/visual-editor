@@ -456,6 +456,8 @@ A.gradCss = g => !A.gradOk(g) ? '' : (g.k === 'radial' ? `radial-gradient(circle
 A.FLT = {br:['brightness', '%', 0, 300, 100], ct:['contrast', '%', 0, 300, 100], sa:['saturate', '%', 0, 300, 100], gs:['grayscale', '%', 0, 100, 0], sp:['sepia', '%', 0, 100, 0], hu:['hue-rotate', 'deg', -180, 180, 0]};
 A.cleanFlt = f => { if(!f || typeof f !== 'object' || Array.isArray(f)) return null; const o = {}; Object.keys(A.FLT).forEach(k => { const v = f[k], d = A.FLT[k]; if(typeof v === 'number' && isFinite(v)){ const c = Math.min(d[3], Math.max(d[2], v)); if(c !== d[4]) o[k] = Math.round(c * 10) / 10; } }); return Object.keys(o).length ? o : null; };
 A.filterCss = n => { const parts = []; if(n.blur > 0) parts.push('blur(' + n.blur + 'px)'); const f = A.cleanFlt(n.flt); if(f) Object.keys(A.FLT).forEach(k => { if(f[k] !== undefined) parts.push(A.FLT[k][0] + '(' + f[k] + A.FLT[k][1] + ')'); }); return parts.join(' '); };
+/* One shadow as CSS. Optional spread (e.s, px) and inset (e.i === true); without them the text is exactly what older versions wrote. */
+A.shadowStr = e => (e.i === true ? 'inset ' : '') + `${e.x}px ${e.y}px ${e.b}px ` + ((typeof e.s === 'number' && isFinite(e.s) && e.s) ? e.s + 'px ' : '') + e.c;
 /* ---------- CSS generation (single source for canvas + export) ---------- */
 A.cssProps = function(n, par){
   const p = {}; const og = A.originOf(par);
@@ -468,8 +470,8 @@ A.cssProps = function(n, par){
   if(n.bw > 0 && n.type !== 'line' && n.bs !== 'none') p['border'] = n.bw + 'px ' + (['dashed','dotted','double'].includes(n.bs) ? n.bs : 'solid') + ' ' + n.bc; else p['border'] = '0';
   if(n.type === 'line' && (n.bs === 'dashed' || n.bs === 'dotted') && n.fill){ const d = n.bs === 'dashed' ? 10 : 4, g = n.bs === 'dashed' ? 6 : 6; p['background'] = `repeating-linear-gradient(90deg, ${n.fill} 0 ${d}px, transparent ${d}px ${d+g}px)`; }
   if(n.type === 'circle' || n.type === 'ellipse') p['border-radius'] = '50%'; else if(n.br > 0) p['border-radius'] = n.br + 'px';
-  const s = n.sh, shl = []; if(s && (s.b || s.x || s.y)) shl.push(`${s.x}px ${s.y}px ${s.b}px ${s.c}`);
-  if(Array.isArray(n.shx)) n.shx.forEach(e => { if(e && (e.b || e.x || e.y)) shl.push(`${e.x}px ${e.y}px ${e.b}px ${e.c}`); });
+  const s = n.sh, shl = []; if(s && (s.b || s.x || s.y || (s.s && isFinite(s.s)))) shl.push(A.shadowStr(s));
+  if(Array.isArray(n.shx)) n.shx.forEach(e => { if(e && (e.b || e.x || e.y || (e.s && isFinite(e.s)))) shl.push(A.shadowStr(e)); });
   if(shl.length) p['box-shadow'] = shl.join(', ');
   { const f = A.filterCss(n); if(f) p['filter'] = f; }
   if(n.type === 'polygon') p['clip-path'] = A.polyClip(n.sides); else if(n.clip) p['clip-path'] = n.clip;
@@ -1858,13 +1860,17 @@ function buildInspector(){
   const shh = document.createElement('div'); shh.className = 'grid3'; shh.style.marginTop = '8px';
   shh.append(numField('X', 'sh.x', {aria:'Shadow X'}), numField('Y', 'sh.y', {aria:'Shadow Y'}), numField('B', 'sh.b', {min:0, aria:'Shadow blur'}));
   s.appendChild(row('Shadow', colorField('sh.c', {aria:'Shadow color'}))); s.appendChild(shh);
+  { const sp = document.createElement('div'); sp.className = 'row'; sp.id = 'sh-spread-row'; const sf = numField('Spread', 'sh.s', {aria:'Shadow spread'}); sf.style.flex = '1';
+    const il = document.createElement('label'); il.className = 'fld'; il.style.cssText = 'display:flex;align-items:center;gap:6px;flex:none'; il.innerHTML = '<input type="checkbox" id="sh-inset" aria-label="Inset shadow"><span>Inset</span>';
+    il.querySelector('input').addEventListener('change', e => { const ts = targets(); ts.forEach(n => { if(!n.sh) return; if(e.target.checked) n.sh.i = true; else delete n.sh.i; }); A.commit(); });
+    sp.append(sf, il); s.appendChild(sp); }
   host.appendChild(s);
 
   // more shadows (Step 2 stabilization): extra box shadows after the first one, up to 6 more (7 in total)
   s = section('shadows2', 'More shadows'); { const lst = document.createElement('div'); lst.id = 'sh2-list'; s.appendChild(lst);
     const add = document.createElement('button'); add.className = 'btn outline'; add.id = 'sh2-add'; add.textContent = 'Add shadow';
     add.onclick = () => { const n = targets()[0]; if(!n) return; const a = Array.isArray(n.shx) ? n.shx : (n.shx = []); if(a.length >= 6) return; a.push({x:0, y:8, b:24, c:'rgba(0,0,0,0.25)'}); A.commit(); };
-    s.appendChild(add); const hn = document.createElement('p'); hn.className = 'hint'; hn.textContent = 'Shadows stack in order, the first one on top. No spread or inset yet.'; s.appendChild(hn); }
+    s.appendChild(add); const hn = document.createElement('p'); hn.className = 'hint'; hn.textContent = 'Shadows stack in order, the first one on top. S = spread in px.'; s.appendChild(hn); }
   host.appendChild(s);
 
   // shape
@@ -1967,8 +1973,9 @@ function renderShadows2(n){
     cp.addEventListener('input', () => setC(false)); cp.addEventListener('change', () => setC(true)); alpha.addEventListener('input', () => setC(false)); alpha.addEventListener('change', () => setC(true));
     const del = document.createElement('button'); del.className = 'tgl'; del.setAttribute('aria-label', 'Remove shadow ' + (i + 2)); del.setAttribute('data-tip', 'Remove shadow'); del.textContent = '✕';
     del.onclick = () => { n.shx.splice(i, 1); if(!n.shx.length) delete n.shx; A.commit(); };
-    const g = document.createElement('div'); g.className = 'grid3'; g.append(mk('x', 'X'), mk('y', 'Y'), mk('b', 'B', 0));
-    const g2 = document.createElement('div'); g2.className = 'sh2-tools'; const al = document.createElement('span'); al.className = 'u'; al.textContent = '%'; const aw = document.createElement('label'); aw.className = 'fld'; aw.style.width = '76px'; aw.appendChild(alpha); alpha.style.width = '100%'; g2.append(cp, aw, al, del);
+    const g = document.createElement('div'); g.className = 'grid3'; g.append(mk('x', 'X'), mk('y', 'Y'), mk('b', 'B', 0), mk('s', 'S'));
+    const g2 = document.createElement('div'); g2.className = 'sh2-tools'; const al = document.createElement('span'); al.className = 'u'; al.textContent = '%'; const aw = document.createElement('label'); aw.className = 'fld'; aw.style.width = '76px'; aw.appendChild(alpha); alpha.style.width = '100%'; const ins = document.createElement('label'); ins.className = 'fld'; ins.style.cssText = 'display:flex;align-items:center;gap:4px;flex:none'; ins.innerHTML = '<input type="checkbox" class="sh2-inset" aria-label="Shadow ' + (i + 2) + ' inset"><span>Inset</span>'; const ic2 = ins.querySelector('input'); ic2.checked = e.i === true; ic2.addEventListener('change', () => { if(ic2.checked) e.i = true; else delete e.i; lst.dataset.key = n.id + JSON.stringify(n.shx); A.commit(); });
+    g2.append(cp, aw, al, ins, del);
     r.append(g, g2); lst.appendChild(r);
   });
 }
@@ -1986,6 +1993,7 @@ ui.renderInspector = function(){
   S.html.hidden = !(single && first.type === 'html'); S.content.hidden = !(single && A.TYPES[first.type].textual);
   S.type.hidden = !anyText;
   S.shadows2.hidden = !(single && !first.children && first.type !== 'line'); if(!S.shadows2.hidden) renderShadows2(first);
+  { const ic = $('#sh-inset'); if(ic) ic.checked = !!(has && first.sh && first.sh.i === true); }
   { const fb = $('#flt-box'); if(fb){ fb.hidden = !has || leaves.some(l => l.type === 'line'); const f = (has && A.cleanFlt(first.flt)) || {}; fb.querySelectorAll('.flt-in').forEach(i => { if(document.activeElement !== i) i.value = f[i.dataset.k] !== undefined ? f[i.dataset.k] : A.FLT[i.dataset.k][4]; }); } }
   { const gb = $('#grad-box'); if(gb){ gb.hidden = !(single && !first.children && first.type !== 'line'); const g = (single && A.gradOk(first.grad)) ? first.grad : null; const set = (id, v) => { const e = $(id); if(e && document.activeElement !== e) e.value = v; }; set('#grad-k', g ? g.k : ''); set('#grad-a', g ? g.a : 90); set('#grad-c1', g ? toHex(g.c1) : '#7b8bff'); set('#grad-c2', g ? toHex(g.c2) : '#ffffff'); } }
   if(has){
@@ -2537,12 +2545,12 @@ async function parse(html, css){
     return {ab, root, unsupported: res_unsupported, notes};
   } finally { fr.remove(); }
 }
-/* box-shadow list -> [{x,y,b,c}] (outer shadows only; spread and inset are not modelled and are skipped) */
+/* box-shadow list -> [{x,y,b,c,s?,i?}] (s = spread px, i = inset) */
 A.parseShadows = function(v){
   if(!v || v === 'none') return []; const parts = []; let d = 0, cur = '';
   for(const ch of v){ if(ch === '(') d++; if(ch === ')') d--; if(ch === ',' && d === 0){ parts.push(cur); cur = ''; } else cur += ch; } parts.push(cur);
-  return parts.map(sp => { if(/\binset\b/.test(sp)) return null; const cm = /(rgba?\([^)]*\)|#[0-9a-f]{3,8}\b)/i.exec(sp); const nums = (sp.replace(/rgba?\([^)]*\)/, '').match(/-?\d+(\.\d+)?px/g) || []).map(parseFloat);
-    return {x:nums[0] || 0, y:nums[1] || 0, b:Math.max(0, nums[2] || 0), c: cm ? colorOf(cm[1]) || 'rgba(0,0,0,0.35)' : 'rgba(0,0,0,0.35)'}; }).filter(Boolean);
+  return parts.map(sp => { const inset = /\binset\b/.test(sp); const cm = /(rgba?\([^)]*\)|#[0-9a-f]{3,8}\b)/i.exec(sp); const nums = (sp.replace(/rgba?\([^)]*\)/, '').match(/-?\d+(\.\d+)?px/g) || []).map(parseFloat);
+    const o = {x:nums[0] || 0, y:nums[1] || 0, b:Math.max(0, nums[2] || 0), c: cm ? colorOf(cm[1]) || 'rgba(0,0,0,0.35)' : 'rgba(0,0,0,0.35)'}; if(nums[3]) o.s = Math.max(-500, Math.min(500, nums[3])); if(inset) o.i = true; return o; }).filter(Boolean);
 };
 function colorOf(c){ if(!c || c === 'transparent' || /^rgba\(\s*0,\s*0,\s*0,\s*0\s*\)$/.test(c)) return ''; const m = /^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/.exec(c); if(m) return '#' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join(''); return c; }
 
@@ -2613,7 +2621,7 @@ const BS_OK = ['solid', 'dashed', 'dotted', 'double', 'none'], TA_OK = ['left', 
 const okColor = c => typeof c === 'string' && c.length <= 64 && (c === '' || /^#[0-9a-f]{3,8}$/i.test(c) || /^(rgb|hsl)a?\(\s*[\d.]+%?(\s*[, ]\s*[\d.]+%?){2}(\s*[,\/]\s*[\d.]+%?)?\s*\)$/i.test(c) || /^[a-z]{3,24}$/i.test(c));
 A.okColor = okColor;
 const fin = v => typeof v === 'number' && isFinite(v);
-const cleanSh = e => (e && typeof e === 'object' && fin(e.x) && fin(e.y) && fin(e.b) && e.b >= 0 && okColor(e.c) && e.c !== '') ? {x:e.x, y:e.y, b:e.b, c:e.c} : null;
+const cleanSh = e => (e && typeof e === 'object' && fin(e.x) && fin(e.y) && fin(e.b) && e.b >= 0 && okColor(e.c) && e.c !== '') ? Object.assign({x:e.x, y:e.y, b:e.b, c:e.c}, (typeof e.s === 'number' && isFinite(e.s) && e.s !== 0) ? {s:Math.max(-500, Math.min(500, e.s))} : null, e.i === true ? {i:true} : null) : null;
 const cleanShx = a => Array.isArray(a) ? a.map(cleanSh).filter(Boolean).slice(0, 6) : [];
 A.cleanShx = cleanShx;
 const cl = v => (v && typeof v === 'object') ? JSON.parse(JSON.stringify(v)) : v;
@@ -2662,6 +2670,7 @@ A.normalizeState = function(p){
   if(st.fonts !== undefined){ const f = A.cleanFonts(st.fonts); if(f.length) st.fonts = f; else delete st.fonts; }
   A.walk(st.root, n => { if(n.rs !== undefined){ const c = n.children ? cleanRsGroup(n.rs) : A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; }
     if(n.shx !== undefined){ const x = cleanShx(n.shx); if(x.length) n.shx = x; else delete n.shx; }
+    if(n.sh !== undefined && n.type !== 'group'){ const c = cleanSh(n.sh); n.sh = c || {x:0, y:0, b:0, c:'rgba(0,0,0,0.35)'}; }
     if(n.flt !== undefined){ const f = A.cleanFlt(n.flt); if(f) n.flt = f; else delete n.flt; }
     if(n.grad !== undefined){ if(A.gradOk(n.grad)) n.grad = {k:n.grad.k, a:A.clamp(n.grad.a, 0, 360), c1:n.grad.c1.trim(), c2:n.grad.c2.trim()}; else delete n.grad; } });
   if(st.vp && typeof st.vp === 'object'){ const v = st.vp, ok = k => typeof v[k] === 'number' && isFinite(v[k]) && v[k] >= 1 && v[k] <= 20000; if(!['desktop', 'laptop', 'tablet', 'mobile', 'custom'].includes(v.preset)) v.preset = 'desktop'; ['w', 'h', 'dw', 'dh'].forEach(k => { if(!ok(k)) delete v[k]; }); } else if(st.vp !== undefined) delete st.vp;
@@ -2972,7 +2981,7 @@ R.setGroupShift = function(id, dx, dy){
 const showV = v => Array.isArray(v) ? v.length + ' extra' : (v && typeof v === 'object') ? [v.x, v.y, v.b, v.c].join(' ') : (v === '' ? 'none' : String(v));
 /* inspector control(s) of each property, so the controls with an override at the active size can be marked */
 const FKEYS = {x:['x'], y:['y'], w:['w'], h:['h'], fs:['fs'], pad:['pad', 'padf'], opacity:['opacity'], rot:['rot'], color:['color'], fill:['fill'], bc:['bc'], bw:['bw'], bs:['bs'], br:['br'], lh:['lh'],
-  ta:['ta:left', 'ta:center', 'ta:right', 'ta:justify'], fit:['fit'], px:['px'], py:['py'], sh:['sh.x', 'sh.y', 'sh.b', 'sh.c']};
+  ta:['ta:left', 'ta:center', 'ta:right', 'ta:justify'], fit:['fit'], px:['px'], py:['py'], sh:['sh.x', 'sh.y', 'sh.b', 'sh.c', 'sh.s', 'sh.i']};
 function markOverrides(n){
   const F = A.ui.INS && A.ui.INS.fields; if(!F) return; $$('.rs-ov').forEach(e => e.classList.remove('rs-ov'));
   const sec = $('#sec-shadows2'); if(sec) sec.classList.remove('rs-ov');

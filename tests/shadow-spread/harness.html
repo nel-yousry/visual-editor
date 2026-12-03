@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Shadow spread and inset: first shadow keeps its old fields (sh), extra shadows live in node.shx (max 6 extra = 7 total).
+// Real editor in Chrome: model, CSS export (rendered), old-project compatibility, import, undo/redo, inspector UI, untrusted data.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;
+const nsh=s=>s==='none'?0:s.split(/,(?![^(]*\))/).length;
+let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode('rect');n.x=100;n.y=100;A.state.root.push(n);const m=A.newNode('rect');m.x=400;m.y=100;A.state.root.push(m);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+async function renderAt(html,vw){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
+ await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type=rect]');return {fr,cs:fr.contentWindow.getComputedStyle(el)}}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A,d=W.document;
+ const rects=st=>{const f=[];A.walk(st.root,x=>{if(x.type==='rect')f.push(x)});return f};
+ // old projects unchanged
+ {const id=build();const n=A.find(id).node;n.sh={x:0,y:24,b:60,c:'rgba(23,24,27,0.18)'};n.shx=[{x:1,y:2,b:3,c:'#ff0000'}];A.commit();const css=A.exportParts().css;
+  ok('old project: shadows export exactly as before',css.includes('box-shadow: 0px 24px 60px rgba(23,24,27,0.18), 1px 2px 3px #ff0000;'),css.slice(0,300));
+  ok('old project: no s or i keys appear',!/"[si]":/.test(J(A.canonState().root[0].sh))&&!/"[si]":/.test(J(A.canonState().root[0].shx)),J(A.canonState().root[0].sh));}
+ // spread and inset in export + render
+ {const id=build();const n=A.find(id).node;n.sh={x:0,y:4,b:8,c:'#000000',s:6,i:true};n.shx=[{x:0,y:2,b:4,c:'#ff0000',s:-3},{x:1,y:1,b:0,c:'#00ff00',i:true}];A.commit();const css=A.exportParts().css;
+  ok('export: spread and inset in CSS',css.includes('box-shadow: inset 0px 4px 8px 6px #000000, 0px 2px 4px -3px #ff0000, inset 1px 1px 0px #00ff00;'),css.slice(0,400));
+  const r=await renderAt(A.standaloneHTML(),1000);ok('rendered in Chrome: 3 shadows with inset and spread',/inset/.test(r.cs.boxShadow)&&/6px/.test(r.cs.boxShadow),r.cs.boxShadow);r.fr.remove();
+  const live=d.querySelector('#artboard [data-id="'+id+'"]');ok('canvas shows inset/spread',live&&/inset/.test(W.getComputedStyle(live).boxShadow),live&&W.getComputedStyle(live).boxShadow);
+  n.sh={x:0,y:0,b:0,c:'#000000',s:10};A.commit();ok('spread alone (no offset, no blur) still draws',A.exportParts().css.includes('box-shadow: 0px 0px 0px 10px #000000'),A.exportParts().css.slice(0,300));}
+ // save/load, undo
+ {const id=build();const n=A.find(id).node;n.sh={x:0,y:2,b:4,c:'#123456',s:5,i:true};A.commit();const saved=JSON.parse(J(A.canonState()));A.state=A.normalizeState(saved);A.histReset();A.resp.onLoad();A.refresh(true);
+  ok('save and load keeps s and i',J(A.state.root[0].sh)===J({x:0,y:2,b:4,c:'#123456',s:5,i:true}),J(A.state.root[0].sh));
+  const id2=build();const m=A.find(id2).node;m.sh={x:0,y:2,b:4,c:'#000000'};A.commit();m.sh.s=7;m.sh.i=true;A.commit();A.undo();ok('undo removes spread/inset',A.find(id2).node.sh.s===undefined&&A.find(id2).node.sh.i===undefined,J(A.find(id2).node.sh));A.redo();ok('redo restores',A.find(id2).node.sh.s===7&&A.find(id2).node.sh.i===true,J(A.find(id2).node.sh));}
+ // code round trip
+ {const id=build();const n=A.find(id).node;n.sh={x:0,y:4,b:8,c:'#000000',s:6,i:true};n.shx=[{x:2,y:2,b:2,c:'#ff0000',s:-2}];A.commit();const p=A.exportParts();const res=await A.code.parse(p.html,p.css+'\n/* edit */');const f=rects(res)[0];
+  ok('code round trip keeps first shadow spread+inset',f.sh&&f.sh.s===6&&f.sh.i===true,J(f.sh));
+  ok('code round trip keeps extra shadow spread',f.shx&&f.shx[0]&&f.shx[0].s===-2&&f.shx[0].i===undefined,J(f.shx));}
+ // untrusted
+ {const id=build();const st=JSON.parse(J(A.canonState()));st.root[0].sh={x:0,y:0,b:1,c:'#000',s:'5',i:'yes'};let o=A.normalizeState(st).root[0].sh;ok('untrusted: string spread and non-true inset are dropped',o&&o.s===undefined&&o.i===undefined,J(o));
+  st.root[0].sh={x:0,y:0,b:1,c:'#000',s:99999,i:true};o=A.normalizeState(st).root[0].sh;ok('untrusted: spread clamped to 500',o&&o.s===500&&o.i===true,J(o));
+  st.root[0].sh={x:0,y:0,b:1,c:'#000',s:Infinity};st.root[0].sh.s=null;o=A.normalizeState(st).root[0].sh;ok('untrusted: null spread dropped',o&&o.s===undefined,J(o));
+  st.root[0].shx=[{x:0,y:0,b:1,c:'#000',s:'1;}x{'},{x:0,y:0,b:1,c:'red;}',s:2}];o=A.normalizeState(st).root[0].shx;ok('untrusted: extra shadows with bad data cleaned or dropped',o.length===1&&o[0].s===undefined,J(o));
+  const n=A.find(id).node;n.sh={x:0,y:0,b:1,c:'#000',s:'1px;color:red',i:true};A.commit();ok('invalid spread at render time is not written into CSS',!A.exportParts().css.includes('color:red'),A.exportParts().css.slice(0,200));}
+ // UI
+ {const id=build();A.sel=[id];A.ui.renderInspector();const sp=d.querySelector('input[aria-label="Shadow spread"]');const ic=d.querySelector('#sh-inset');ok('UI: spread field and inset box present',sp&&ic&&!ic.checked,'');
+  sp.value='8';sp.dispatchEvent(new W.Event('change',{bubbles:true}));ok('UI: spread edit sets sh.s',A.find(id).node.sh.s===8,J(A.find(id).node.sh));
+  A.ui.renderInspector();const ic2=d.querySelector('#sh-inset');ic2.checked=true;ic2.dispatchEvent(new W.Event('change',{bubbles:true}));ok('UI: inset box sets sh.i',A.find(id).node.sh.i===true,J(A.find(id).node.sh));
+  A.ui.renderInspector();ok('UI: inset box shows saved state',d.querySelector('#sh-inset').checked,'');
+  d.querySelector('#sh2-add').click();A.ui.renderInspector();const row=d.querySelector('.sh2-row');ok('UI: extra shadow has spread input and inset box',row&&row.querySelectorAll('input[type=number]').length>=4&&row.querySelector('.sh2-inset'),'');
+  const ib=row.querySelector('.sh2-inset');ib.checked=true;ib.dispatchEvent(new W.Event('change',{bubbles:true}));ok('UI: extra inset sets shx[0].i',A.find(id).node.shx[0].i===true,J(A.find(id).node.shx));A.sel=[];A.ui.renderInspector();}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

@@ -48,8 +48,8 @@ setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=
   const out=A.normalizeState(st).root[0].shx;ok('untrusted shx: bad entries dropped and list capped at 6',out.length===6&&out.every(e=>/^#000$/.test(e.c)),J(out));
   const st2=JSON.parse(J(A.canonState()));st2.root[0].shx='nope';ok('untrusted shx: non-array removed',!('shx' in A.normalizeState(st2).root[0]),'');}
  // parser
- {const L=A.parseShadows('rgba(0, 0, 0, 0.2) 0px 4px 8px 0px, rgb(255, 0, 0) 1px 2px 3px 0px, inset 0 0 5px 0 #000, #00ff00 4px 5px 6px');
-  ok('parseShadows: keeps outer shadows, skips inset, splits on top-level commas',L.length===3&&L[0].c==='rgba(0, 0, 0, 0.2)'&&L[1].c==='#ff0000'&&L[2].c==='#00ff00'&&L[2].x===4,J(L));
+ {const L=A.parseShadows('rgba(0, 0, 0, 0.2) 0px 4px 8px 0px, rgb(255, 0, 0) 1px 2px 3px 0px, inset 0px 0px 5px 0px #000, #00ff00 4px 5px 6px');
+  ok('parseShadows: keeps inset (marked i), splits on top-level commas',L.length===4&&L[0].c==='rgba(0, 0, 0, 0.2)'&&L[1].c==='#ff0000'&&L[2].i===true&&L[3].c==='#00ff00'&&L[3].x===4&&L[0].i===undefined,J(L));
   ok('parseShadows: none and empty',A.parseShadows('none').length===0&&A.parseShadows('').length===0,'');}
  // import from code (base) and responsive
  {const id=build();const n=A.find(id).node;n.sh={x:0,y:1,b:2,c:'#000000'};n.shx=[{x:0,y:3,b:4,c:'#ff0000'},{x:0,y:5,b:6,c:'#00ff00'}];A.commit();const p=A.exportParts();const res=await A.code.parse(p.html,p.css);let imp=null;A.walk(res.root,x=>{if(x.id===id)imp=x});

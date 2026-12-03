@@ -50,7 +50,7 @@ Status words: DONE, PARTIAL, NEEDS TESTING, NOT STARTED, DEFERRED, BLOCKED. No d
 | Step 7: large-project and compatibility tests | TIMING DONE live | 600-element project measured on a real clock: render 67ms, commit 25ms, export 13ms, breakpoint switch up to 246ms, import 241ms - all well under limits. `tests/large-project` (16). Firefox/Safari and real-phone checks remain open |
 
 ## Phase 3: Design tools
-Gradients (DONE, `tests/gradients`, 20; `docs/PHASE1-GRADIENT.md`), image filters (DONE, `tests/image-filters`, 18; `docs/PHASE1-IMAGE-FILTERS.md`), text spans/rich text (NOT STARTED), font upload (DONE and live, `tests/font-upload`, 35; `docs/PHASE1-FONT-UPLOAD.md`), icon library (NOT STARTED), flex/grid layout and margins (NOT STARTED, needs a design study), shadow spread/inset/reorder (NOT STARTED). Text, shapes, buttons, frames, images, border, radius, opacity, rotation, single-element shadow: DONE as controls; need broader tests.
+Gradients (DONE, `tests/gradients`, 20; `docs/PHASE1-GRADIENT.md`), image filters (DONE, `tests/image-filters`, 18; `docs/PHASE1-IMAGE-FILTERS.md`), text spans/rich text (NOT STARTED), font upload (DONE and live, `tests/font-upload`, 35; `docs/PHASE1-FONT-UPLOAD.md`), icon library (NOT STARTED), flex/grid layout and margins (NOT STARTED, needs a design study), shadow spread/inset (DONE, `tests/shadow-spread`, 22; `docs/PHASE1-SHADOW-SPREAD.md`), shadow reorder (NOT STARTED). Text, shapes, buttons, frames, images, border, radius, opacity, rotation, single-element shadow: DONE as controls; need broader tests.
 
 ## Phase 4: Layers and assets
 Core DONE. Missing: asset folders, missing-asset recovery tests, safe delete of a used asset (partially handled with an undo trash).
