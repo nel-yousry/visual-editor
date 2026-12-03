@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Image filters: first shadow keeps its old fields (sh), extra shadows live in node.shx (max 6 extra = 7 total).
+// Real editor in Chrome: model, CSS export (rendered), old-project compatibility, import, undo/redo, inspector UI, untrusted data.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;
+const nsh=s=>s==='none'?0:s.split(/,(?![^(]*\))/).length;
+let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode('rect');n.x=100;n.y=100;A.state.root.push(n);const m=A.newNode('rect');m.x=400;m.y=100;A.state.root.push(m);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+async function renderAt(html,vw){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
+ await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type=rect]');return {fr,cs:fr.contentWindow.getComputedStyle(el)}}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A,d=W.document;
+ const rects=st=>{const f=[];A.walk(st.root,x=>{if(x.type==='rect')f.push(x)});return f};
+ // old project: nothing changes
+ {const id=build();const n=A.find(id).node;n.blur=4;A.commit();const css=A.exportParts().css;
+  ok('old project: blur only exports as before',css.includes('filter: blur(4px);'),css.slice(0,300));
+  ok('old project: no flt key',!J(A.canonState()).includes('flt'),'');
+  n.blur=0;A.commit();ok('old project: no filter line when nothing set',!A.exportParts().css.includes('filter:'),'');}
+ // export + render
+ {const id=build();const n=A.find(id).node;n.blur=2;n.flt={br:120,ct:90,sa:150,gs:20,sp:10,hu:30};A.commit();const css=A.exportParts().css;
+  ok('export: blur then filters in a fixed order',css.includes('filter: blur(2px) brightness(120%) contrast(90%) saturate(150%) grayscale(20%) sepia(10%) hue-rotate(30deg);'),css.slice(0,400));
+  const r=await renderAt(A.standaloneHTML(),1000);ok('rendered in Chrome: filter applied',/brightness/.test(r.cs.filter)&&/hue-rotate/.test(r.cs.filter),r.cs.filter);r.fr.remove();
+  const live=d.querySelector('#artboard [data-id="'+id+'"]');ok('canvas shows the filter',live&&/brightness/.test(W.getComputedStyle(live).filter),live&&W.getComputedStyle(live).filter);
+  n.flt={br:100,ct:100};A.commit();ok('neutral values emit nothing',!A.exportParts().css.includes('brightness')&&!A.exportParts().css.includes('contrast'),A.exportParts().css.slice(0,200));}
+ // save/load, undo
+ {const id=build();const n=A.find(id).node;n.flt={br:130,hu:-40};A.commit();const saved=JSON.parse(J(A.canonState()));A.state=A.normalizeState(saved);A.histReset();A.resp.onLoad();A.refresh(true);
+  ok('save and load keeps flt',J(A.state.root[0].flt)===J({br:130,hu:-40}),J(A.state.root[0].flt));
+  const id2=build();const m=A.find(id2).node;m.flt={sa:200};A.commit();A.undo();ok('undo removes flt',A.find(id2).node.flt===undefined,J(A.find(id2).node.flt));A.redo();ok('redo restores flt',A.find(id2).node.flt&&A.find(id2).node.flt.sa===200,'');}
+ // code studio round trip
+ {const id=build();const n=A.find(id).node;n.flt={br:150,ct:80,gs:50,hu:20};n.blur=3;A.commit();const p=A.exportParts();const res=await A.code.parse(p.html,p.css+'\n/* edit */');const f=rects(res).find(x=>x.flt);
+  ok('code round trip keeps filters',f&&f.flt.br===150&&f.flt.ct===80&&f.flt.gs===50&&f.flt.hu===20,J(rects(res).map(x=>x.flt)));
+  ok('code round trip keeps blur',f&&f.blur===3,f&&f.blur);}
+ // untrusted
+ {const bad=['x',5,[],null,{br:'120'},{br:'url(javascript:1)'},{zz:5},{br:100}];let all=true,det='';
+  bad.forEach(v=>{build();const st=JSON.parse(J(A.canonState()));st.root[0].flt=v;if(A.normalizeState(st).root[0].flt!==undefined){all=false;det+=J(v)}});
+  ok('untrusted flt values dropped on load',all,det);
+  const id=build();const st=JSON.parse(J(A.canonState()));st.root[0].flt={br:99999,hu:-9999,gs:500,evil:'x;}',sa:'5'};const o=A.normalizeState(st).root[0].flt;
+  ok('values clamped and unknown keys removed',o&&o.br===300&&o.hu===-180&&o.gs===100&&Object.keys(o).sort().join()==='br,gs,hu',J(o));
+  const n=A.find(id).node;n.flt={br:'expression(1)',ct:150};ok('invalid value at render time is ignored',A.exportParts().css.includes('contrast(150%)')&&!A.exportParts().css.includes('expression'),A.exportParts().css.slice(0,200));}
+ // UI
+ {const id=build();A.sel=[id];A.ui.renderInspector();const b=d.querySelector('#flt-box');ok('UI: filters row present, defaults shown',b&&!b.hidden&&d.querySelector('.flt-in[data-k=br]').value==='100'&&d.querySelector('.flt-in[data-k=gs]').value==='0',b&&d.querySelector('.flt-in[data-k=br]').value);
+  const i=d.querySelector('.flt-in[data-k=gs]');i.value='60';i.dispatchEvent(new W.Event('change',{bubbles:true}));ok('UI: edit sets flt',J(A.find(id).node.flt)===J({gs:60}),J(A.find(id).node.flt));
+  A.ui.renderInspector();const j=d.querySelector('.flt-in[data-k=gs]');j.value='0';j.dispatchEvent(new W.Event('change',{bubbles:true}));ok('UI: back to neutral removes flt',A.find(id).node.flt===undefined,J(A.find(id).node.flt));A.sel=[];A.ui.renderInspector();}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

@@ -452,6 +452,10 @@ A.normalizeState = function(p){
 /* Gradient fill: optional node.grad = {k:'linear'|'radial', a:angle 0-360, c1, c2}. Missing or invalid means the plain fill is used. */
 A.gradOk = g => !!g && typeof g === 'object' && (g.k === 'linear' || g.k === 'radial') && typeof g.a === 'number' && isFinite(g.a) && typeof g.c1 === 'string' && typeof g.c2 === 'string' && /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.]+\s*(,\s*[\d.]+\s*){2,3}\)|transparent)$/i.test(g.c1.trim()) && /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.]+\s*(,\s*[\d.]+\s*){2,3}\)|transparent)$/i.test(g.c2.trim());
 A.gradCss = g => !A.gradOk(g) ? '' : (g.k === 'radial' ? `radial-gradient(circle, ${g.c1.trim()}, ${g.c2.trim()})` : `linear-gradient(${A.round(((g.a % 360) + 360) % 360)}deg, ${g.c1.trim()}, ${g.c2.trim()})`);
+/* Image filters: optional node.flt = {br, ct, sa, gs, sp, hu}: brightness, contrast, saturation (0-300 %), grayscale, sepia (0-100 %), hue rotate (-180..180 deg). Only values that differ from neutral are saved. The existing blur field is kept as is. */
+A.FLT = {br:['brightness', '%', 0, 300, 100], ct:['contrast', '%', 0, 300, 100], sa:['saturate', '%', 0, 300, 100], gs:['grayscale', '%', 0, 100, 0], sp:['sepia', '%', 0, 100, 0], hu:['hue-rotate', 'deg', -180, 180, 0]};
+A.cleanFlt = f => { if(!f || typeof f !== 'object' || Array.isArray(f)) return null; const o = {}; Object.keys(A.FLT).forEach(k => { const v = f[k], d = A.FLT[k]; if(typeof v === 'number' && isFinite(v)){ const c = Math.min(d[3], Math.max(d[2], v)); if(c !== d[4]) o[k] = Math.round(c * 10) / 10; } }); return Object.keys(o).length ? o : null; };
+A.filterCss = n => { const parts = []; if(n.blur > 0) parts.push('blur(' + n.blur + 'px)'); const f = A.cleanFlt(n.flt); if(f) Object.keys(A.FLT).forEach(k => { if(f[k] !== undefined) parts.push(A.FLT[k][0] + '(' + f[k] + A.FLT[k][1] + ')'); }); return parts.join(' '); };
 /* ---------- CSS generation (single source for canvas + export) ---------- */
 A.cssProps = function(n, par){
   const p = {}; const og = A.originOf(par);
@@ -467,7 +471,7 @@ A.cssProps = function(n, par){
   const s = n.sh, shl = []; if(s && (s.b || s.x || s.y)) shl.push(`${s.x}px ${s.y}px ${s.b}px ${s.c}`);
   if(Array.isArray(n.shx)) n.shx.forEach(e => { if(e && (e.b || e.x || e.y)) shl.push(`${e.x}px ${e.y}px ${e.b}px ${e.c}`); });
   if(shl.length) p['box-shadow'] = shl.join(', ');
-  if(n.blur > 0) p['filter'] = 'blur(' + n.blur + 'px)';
+  { const f = A.filterCss(n); if(f) p['filter'] = f; }
   if(n.type === 'polygon') p['clip-path'] = A.polyClip(n.sides); else if(n.clip) p['clip-path'] = n.clip;
   if(A.TYPES[n.type].textual){
     p['font-family'] = n.ff; p['font-size'] = n.fs + 'px'; p['font-weight'] = n.fw; p['line-height'] = String(n.lh);
@@ -1846,6 +1850,11 @@ function buildInspector(){
   s.appendChild(row('Stroke', selectField('bs', [['solid','Solid'],['dashed','Dashed'],['dotted','Dotted'],['double','Double'],['none','None']], 'Stroke style')));
   s.appendChild(row('Radius', slider('br', {min:0, max:200, aria:'Border radius', unit:'px'})));
   s.appendChild(row('Blur', slider('blur', {min:0, max:40, aria:'Blur', unit:'px'})));
+  { const g = document.createElement('div'); g.id = 'flt-box'; g.className = 'row'; g.style.cssText = 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-items:end';
+    g.innerHTML = '<span class="lbl2" style="grid-column:1/-1">Filters</span>' + Object.keys(A.FLT).map(k => `<label class="fld" style="display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:0"><span style="font-size:10px;opacity:.7">${A.FLT[k][0]}</span><input class="flt-in" data-k="${k}" type="number" min="${A.FLT[k][2]}" max="${A.FLT[k][3]}" step="${k === 'hu' ? 5 : 10}" aria-label="Filter ${A.FLT[k][0]}"></label>`).join('');
+    const upd = commit => { const ts = targets(); if(!ts.length) return; const f = {}; g.querySelectorAll('.flt-in').forEach(i => { const v = parseFloat(i.value); if(isFinite(v)) f[i.dataset.k] = v; }); const c = A.cleanFlt(f); ts.forEach(n => { if(c) n.flt = Object.assign({}, c); else delete n.flt; }); commit ? A.commit() : A.live(); };
+    g.querySelectorAll('input').forEach(e => { e.addEventListener('input', () => upd(false)); e.addEventListener('change', () => upd(true)); });
+    s.appendChild(g); }
   const shh = document.createElement('div'); shh.className = 'grid3'; shh.style.marginTop = '8px';
   shh.append(numField('X', 'sh.x', {aria:'Shadow X'}), numField('Y', 'sh.y', {aria:'Shadow Y'}), numField('B', 'sh.b', {min:0, aria:'Shadow blur'}));
   s.appendChild(row('Shadow', colorField('sh.c', {aria:'Shadow color'}))); s.appendChild(shh);
@@ -1977,6 +1986,7 @@ ui.renderInspector = function(){
   S.html.hidden = !(single && first.type === 'html'); S.content.hidden = !(single && A.TYPES[first.type].textual);
   S.type.hidden = !anyText;
   S.shadows2.hidden = !(single && !first.children && first.type !== 'line'); if(!S.shadows2.hidden) renderShadows2(first);
+  { const fb = $('#flt-box'); if(fb){ fb.hidden = !has || leaves.some(l => l.type === 'line'); const f = (has && A.cleanFlt(first.flt)) || {}; fb.querySelectorAll('.flt-in').forEach(i => { if(document.activeElement !== i) i.value = f[i.dataset.k] !== undefined ? f[i.dataset.k] : A.FLT[i.dataset.k][4]; }); } }
   { const gb = $('#grad-box'); if(gb){ gb.hidden = !(single && !first.children && first.type !== 'line'); const g = (single && A.gradOk(first.grad)) ? first.grad : null; const set = (id, v) => { const e = $(id); if(e && document.activeElement !== e) e.value = v; }; set('#grad-k', g ? g.k : ''); set('#grad-a', g ? g.a : 90); set('#grad-c1', g ? toHex(g.c1) : '#7b8bff'); set('#grad-c2', g ? toHex(g.c2) : '#ffffff'); } }
   if(has){
     const bb = tops.length === 1 && !tops[0].children ? first : A.bbox(tops);
@@ -2439,6 +2449,7 @@ async function parse(html, css){
       else n.br = A.round(num(rad));
       { const L = A.parseShadows(cs.boxShadow); if(L.length){ n.sh = L[0]; if(L.length > 1) n.shx = L.slice(1, 7); } }
       const fl = /blur\(([\d.]+)px\)/.exec(cs.filter || ''); n.blur = fl ? parseFloat(fl[1]) : 0;
+      { const ff = {}, fs = cs.filter || ''; Object.keys(A.FLT).forEach(k => { const m = new RegExp(A.FLT[k][0] + '\\((-?[\\d.]+)(%|deg)?\\)').exec(fs); if(m){ let v = parseFloat(m[1]); if(A.FLT[k][1] === '%' && !m[2] && v <= 3) v *= 100; ff[k] = v; } }); const cf = A.cleanFlt(ff); if(cf) n.flt = cf; }
       if(cs.clipPath && cs.clipPath !== 'none') n.clip = cs.clipPath;
       if(A.TYPES[type].textual){
         n.text = el.textContent; n.ff = cs.fontFamily; n.fs = num(cs.fontSize); n.fw = String(cs.fontWeight); const lh = cs.lineHeight; n.lh = lh === 'normal' ? 1.2 : A.round(num(lh) / (n.fs || 16), 2);
@@ -2651,6 +2662,7 @@ A.normalizeState = function(p){
   if(st.fonts !== undefined){ const f = A.cleanFonts(st.fonts); if(f.length) st.fonts = f; else delete st.fonts; }
   A.walk(st.root, n => { if(n.rs !== undefined){ const c = n.children ? cleanRsGroup(n.rs) : A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; }
     if(n.shx !== undefined){ const x = cleanShx(n.shx); if(x.length) n.shx = x; else delete n.shx; }
+    if(n.flt !== undefined){ const f = A.cleanFlt(n.flt); if(f) n.flt = f; else delete n.flt; }
     if(n.grad !== undefined){ if(A.gradOk(n.grad)) n.grad = {k:n.grad.k, a:A.clamp(n.grad.a, 0, 360), c1:n.grad.c1.trim(), c2:n.grad.c2.trim()}; else delete n.grad; } });
   if(st.vp && typeof st.vp === 'object'){ const v = st.vp, ok = k => typeof v[k] === 'number' && isFinite(v[k]) && v[k] >= 1 && v[k] <= 20000; if(!['desktop', 'laptop', 'tablet', 'mobile', 'custom'].includes(v.preset)) v.preset = 'desktop'; ['w', 'h', 'dw', 'dh'].forEach(k => { if(!ok(k)) delete v[k]; }); } else if(st.vp !== undefined) delete st.vp;
   if(st.bps !== undefined){ const b = st.bps; const t = b && +b.tablet, m = b && +b.mobile;
