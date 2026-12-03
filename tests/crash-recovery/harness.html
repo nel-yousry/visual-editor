@@ -1,0 +1,74 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Crash recovery end to end. Tab A makes unsaved edits, writes its recovery slot, then "crashes" (its autosave and heartbeat are stopped and its
+// session record removed, so the slot belongs to a dead session). A fresh copy of the app (tab B, same storage) must offer the draft. Covers
+// Recover, Discard, a live tab's draft (not offered), identical draft (silently dropped), corrupt slots (no dialog, no crash), a slot for a deleted project,
+// and a hostile draft (recovered as data, no script runs).
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function bootIframe(){const fr=document.createElement('iframe');fr.src='../../index.html';fr.style.cssText='width:1200px;height:800px';document.body.appendChild(fr);for(let i=0;i<300;i++){await sleep(100);const w=fr.contentWindow;if(w&&w.A&&w.A.pid&&w.A.store)return {w,fr};}return {w:null,fr}}
+async function waitFor(f,n=60){for(let i=0;i<n;i++){const v=f();if(v)return v;await sleep(100)}return null}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.store);i++)await sleep(100);await sleep(800);const A=W.A;
+ const mk=(w,name,n)=>{const st={name,artboard:{w:1280,h:800,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};for(let i=0;i<n;i++){const r=w.A.newNode('rect');r.name='saved'+i;r.x=i*50;st.root.push(r)}return st};
+ const pid=await A.createProject('Crash test',mk(W,'Crash test',2));await A.saveNow();
+ ok('project saved with 2 elements',A.saveStatus==='saved'&&A.state.root.length===2,A.saveStatus);
+ // unsaved edit, recovery slot, then crash
+ const x=A.newNode('rect');x.name='UNSAVED-ONLY';A.state.root.push(x);A.commit();
+ ok('tab A has an unsaved edit',A.isDirty(),String(A.saveStatus));
+ A.saveNow=async()=>false;A.beat=()=>{};
+ ok('recovery slot written',A.writeRecovery()===true,'false');
+ const sidA=A.sid;localStorage.removeItem('pinaxel.sess.'+sidA);
+ ok('crashed session is no longer live',A.sessionLive.call(null,'dead-'+sidA)===false,'live');
+ // ---- tab B: fresh boot after the crash ----
+ const {w:WB,fr:frB}=await bootIframe();ok('fresh tab booted',!!WB,'no app');
+ const B=WB.A;
+ const dlg=await waitFor(()=>WB.document.querySelector('#recovery-dialog'),100);
+ ok('recovery dialog is offered',!!dlg,'no dialog');
+ const txt=dlg?dlg.textContent:'';
+ ok('dialog names the project and offers both choices',/Crash test/.test(txt)&&/Recover changes/.test(txt)&&/Discard recovery/.test(txt),txt.slice(0,200));
+ ok('before choosing, the saved version (2 elements) is what is open, nothing silently overwritten',B.state.root.length===2&&!B.state.root.some(n=>n.name==='UNSAVED-ONLY'),J(B.state.root.map(n=>n.name)));
+ const btn=l=>Array.from(dlg.querySelectorAll('button')).find(b=>b.textContent===l);
+ btn('Recover changes').click();
+ await waitFor(()=>!WB.document.querySelector('#recovery-dialog'),100);await sleep(800);
+ ok('Recover: unsaved element is back',B.state.root.some(n=>n.name==='UNSAVED-ONLY')&&B.state.root.length===3,J(B.state.root.map(n=>n.name)));
+ const revs=await B.store.listRevs(B.pid);
+ ok('Recover: the previously saved version (2 elements) is in Version history (an identical earlier revision counts: revisions are de-duplicated)',revs.some(r=>r.n===2&&(/Before recovering|Opened project/.test(r.label))),J(revs.map(r=>[r.label,r.n])));
+ ok('Recover: slot is removed and the recovered state gets saved',!B.listRecovery().some(r=>r.pid===B.pid)&&(await waitFor(()=>B.saveStatus==='saved',50)),J({st:B.saveStatus,slots:B.listRecovery().length}));
+ // ---- Discard path: new crash with another draft ----
+ B.beat=()=>{};const y=B.newNode('rect');y.name='DRAFT-TO-DISCARD';B.state.root.push(y);B.commit();B.saveNow=async()=>false;B.writeRecovery();localStorage.removeItem('pinaxel.sess.'+B.sid);
+ const {w:WC,fr:frC}=await bootIframe();const C=WC&&WC.A;
+ const d2=await waitFor(()=>WC.document.querySelector('#recovery-dialog'),100);ok('second crash: dialog offered again',!!d2,'none');
+ if(d2){Array.from(d2.querySelectorAll('button')).find(b=>b.textContent==='Discard recovery').click();await waitFor(()=>!WC.document.querySelector('#recovery-dialog'),100);await sleep(600);
+  ok('Discard: saved version stays open, draft is not applied',C.state.root.length===3&&!C.state.root.some(n=>n.name==='DRAFT-TO-DISCARD'),J(C.state.root.map(n=>n.name)));
+  const r2=await C.store.listRevs(C.pid);ok('Discard: the discarded draft is kept in Version history',r2.some(r=>/Discarded unsaved/.test(r.label)&&r.n===4),J(r2.map(r=>[r.label,r.n])));
+  ok('Discard: slot removed',!C.listRecovery().some(r=>r.pid===C.pid),'slot left');}
+ // ---- live tab's draft is not offered ----
+ const live=WC||B;live.A&&0;const L=C||B;
+ L.beat();const z=L.newNode('rect');z.name='LIVE-DRAFT';const stL=JSON.parse(JSON.stringify(L.state));stL.root.push(z);
+ localStorage.setItem('pinaxel.rec.sLIVE.'+L.pid,J({pid:L.pid,sid:'sLIVE',ts:Date.now(),name:'x',base:0,baseRev:0,state:stL}));localStorage.setItem('pinaxel.sess.sLIVE',J({pid:L.pid,ts:Date.now()}));
+ const {w:WD,fr:frD}=await bootIframe();await sleep(1500);
+ ok('a draft from a tab that is still alive is NOT offered',!WD.document.querySelector('#recovery-dialog'),'dialog shown');
+ ok('live tab draft slot is left untouched',!!localStorage.getItem('pinaxel.rec.sLIVE.'+L.pid),'slot removed');
+ localStorage.removeItem('pinaxel.rec.sLIVE.'+L.pid);localStorage.removeItem('pinaxel.sess.sLIVE');
+ // ---- bad slots ----
+ const P=WD.A.pid;const cur=JSON.parse(JSON.stringify(WD.A.state));
+ localStorage.setItem('pinaxel.rec.sBAD1.'+P,'{not json');
+ localStorage.setItem('pinaxel.rec.sBAD2.'+P,J({pid:P,sid:'sBAD2',ts:1,state:{root:'nope'}}));
+ localStorage.setItem('pinaxel.rec.sBAD3.pGONE',J({pid:'pGONE',sid:'sBAD3',ts:1,name:'ghost',state:cur}));
+ localStorage.setItem('pinaxel.rec.sSAME.'+P,J({pid:P,sid:'sSAME',ts:1,name:'same',state:cur}));
+ const {w:WE,fr:frE}=await bootIframe();await sleep(2000);
+ ok('corrupt, missing-project and identical slots: no dialog and the app boots fine',!!WE&&!WE.document.querySelector('#recovery-dialog')&&WE.A.state.root.length===3,WE&&J(WE.A.state.root.length));
+ ok('slot for a deleted project is cleaned up; identical slot is dropped',!localStorage.getItem('pinaxel.rec.sBAD3.pGONE')&&!localStorage.getItem('pinaxel.rec.sSAME.'+P),'slots left');
+ localStorage.removeItem('pinaxel.rec.sBAD1.'+P);localStorage.removeItem('pinaxel.rec.sBAD2.'+P);
+ // ---- hostile draft ----
+ W.__pwn=undefined;
+ const hs=JSON.parse(J(cur));hs.root.push({id:'hx',type:'html',name:'h',x:0,y:0,w:100,h:100,html:'<img src=x onerror="parent.parent.__pwn=1;window.__pwn=1">'},{id:'tx',type:'text',name:'<img src=x onerror=window.__pwn=1>',text:'<b onmouseover=1>x</b>',x:0,y:0,w:50,h:20});
+ localStorage.setItem('pinaxel.rec.sHOST.'+P,J({pid:P,sid:'sHOST',ts:5,name:'h',state:hs}));
+ const {w:WF}=await bootIframe();const d3=await waitFor(()=>WF.document.querySelector('#recovery-dialog'),100);
+ ok('hostile draft is offered like any other (it is just data)',!!d3,'none');
+ if(d3){Array.from(d3.querySelectorAll('button')).find(b=>b.textContent==='Recover changes').click();await waitFor(()=>!WF.document.querySelector('#recovery-dialog'),100);await sleep(1200);
+  ok('hostile draft recovered: no script ran in any tab',W.__pwn===undefined&&WF.__pwn===undefined,String(W.__pwn));
+  ok('hostile draft recovered: elements present',WF.A.state.root.length===5,WF.A.state.root.length);}
+ await sleep(300);
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
