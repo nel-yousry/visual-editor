@@ -60,6 +60,19 @@ setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=
  const n0=A.state.fonts.length;await A.addFont(file(WOFF,'Other.woff'));A.undo();await sleep(200);
  ok('Undo takes an added font back out of the project',(A.state.fonts||[]).length===n0,J((A.state.fonts||[]).length));A.redo();await sleep(200);
  ok('Redo brings it back',(A.state.fonts||[]).length===n0+1,J((A.state.fonts||[]).length));A.removeFont('Other');
+ // 4b. remove button
+ {const T=()=>A.find(t.id).node;A.sel=[t.id];T().ff='"Square A", sans-serif';A.commit();A.ui.renderInspector();const rb=D.getElementById('font-remove');
+  ok('Remove button shows for a text layer that uses an uploaded font',rb&&!rb.hidden&&rb.dataset.family==='Square A',rb&&rb.dataset.family);
+  T().ff='Inter, sans-serif';A.commit();A.ui.renderInspector();ok('Remove button is hidden for a built-in font',D.getElementById('font-remove').hidden,J({ff:T().ff,fam:A.fontFamilyOf(T().ff),dsfam:D.getElementById('font-remove').dataset.family,sel:A.sel,has:A.sel.length}));
+  T().ff='"Square A", sans-serif';A.commit();A.ui.renderInspector();
+  const nBefore=A.state.fonts.length;D.getElementById('font-remove').click();await sleep(200);
+  ok('click opens a confirm dialog that mentions the layer and offers undo',/1 text layer uses it/.test(D.body.innerText)&&/undo/i.test(D.body.innerText),D.body.innerText.slice(-200));
+  ok('nothing is removed before confirming',A.state.fonts.length===nBefore,'');
+  const okb=Array.from(D.querySelectorAll('dialog button, .dialog button, .modal button, button')).find(b=>b.textContent==='Remove font'&&b.id!=='font-remove');okb&&okb.click();await sleep(300);
+  ok('confirming removes the font from the project',!(A.state.fonts||[]).some(f=>f.family==='Square A')&&(A.state.fonts||[]).length===nBefore-1,J((A.state.fonts||[]).map(f=>f.family)));
+  ok('export no longer has that @font-face',!/@font-face/.test(A.exportParts().css),A.exportParts().css.slice(0,100));
+  A.undo();await sleep(300);ok('Undo brings the font back',(A.state.fonts||[]).some(f=>f.family==='Square A'),'');
+  A.ui.renderInspector();}
  // 5. Code Studio
  await A.setMode('code');for(let i=0;i<100&&!(D.querySelector('#cp-css textarea')&&D.querySelector('#cp-css textarea').value);i++)await sleep(100);
  const taC=D.querySelector('#cp-css textarea');

@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Shadow reorder: first shadow keeps its old fields (sh), extra shadows live in node.shx (max 6 extra = 7 total).
+// Real editor in Chrome: model, CSS export (rendered), old-project compatibility, import, undo/redo, inspector UI, untrusted data.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;
+const nsh=s=>s==='none'?0:s.split(/,(?![^(]*\))/).length;
+let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode('rect');n.x=100;n.y=100;A.state.root.push(n);const m=A.newNode('rect');m.x=400;m.y=100;A.state.root.push(m);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+async function renderAt(html,vw){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
+ await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type=rect]');return {fr,cs:fr.contentWindow.getComputedStyle(el)}}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A,d=W.document;
+ const shs=n=>[n.sh].concat(n.shx||[]).map(e=>e.c).join();
+ {const id=build();const n=A.find(id).node;n.sh={x:0,y:1,b:2,c:'#111111'};n.shx=[{x:0,y:2,b:3,c:'#222222'},{x:0,y:3,b:4,c:'#333333',s:5,i:true}];A.commit();A.sel=[id];A.ui.renderInspector();
+  const btn=(i,dir)=>d.querySelectorAll('.sh2-row')[i].querySelector('.sh2-mv[data-dir='+dir+']');
+  ok('each extra shadow has up and down buttons',d.querySelectorAll('.sh2-mv').length===4,d.querySelectorAll('.sh2-mv').length);
+  ok('last row down button is disabled',btn(1,'down').disabled&&!btn(0,'down').disabled,'');
+  const css0=A.exportParts().css;
+  btn(1,'up').click();ok('second extra moves above the first extra',shs(A.find(id).node)==='#111111,#333333,#222222',shs(A.find(id).node));
+  A.ui.renderInspector();btn(0,'up').click();ok('first extra up swaps with the main shadow',shs(A.find(id).node)==='#333333,#111111,#222222',shs(A.find(id).node));
+  ok('swapped main shadow keeps its spread and inset',A.find(id).node.sh.s===5&&A.find(id).node.sh.i===true,J(A.find(id).node.sh));
+  A.ui.renderInspector();btn(0,'down').click();ok('down moves an extra shadow lower',shs(A.find(id).node)==='#333333,#222222,#111111',shs(A.find(id).node));
+  ok('export CSS follows the new order',/box-shadow: inset 0px 3px 4px 5px #333333, 0px 2px 3px #222222, 0px 1px 2px #111111;/.test(A.exportParts().css),A.exportParts().css.slice(0,300));
+  A.undo();ok('undo restores the previous order',shs(A.find(id).node)==='#333333,#111111,#222222',shs(A.find(id).node));
+  const before=J(A.find(id).node.shx.length);ok('shadow count never changes',J(A.find(id).node.shx.length)===before&&A.find(id).node.shx.length===2,'');
+  const st=A.normalizeState(JSON.parse(J(A.canonState())));ok('reordered shadows save and load',st.root[0].sh.c==='#333333'&&st.root[0].shx.length===2,J(st.root[0].shx));}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

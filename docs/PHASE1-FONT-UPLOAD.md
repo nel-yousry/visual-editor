@@ -15,3 +15,6 @@ Inspector, Typography: "Upload font..." (WOFF2, WOFF, TTF, OTF). The font is sto
 - Fonts are part of the project record, so each saved revision carries a copy, and the crash-recovery slot (browser localStorage, about 5 MB) may not fit a project with very large fonts; normal WOFF2 files of 20 to 100 KB are fine.
 - Only one weight per upload: the font is used for any weight the text asks for (the browser may fake bold).
 - Chrome only.
+
+## Remove button (added Dec 3)
+Inspector > Type shows "Remove this font" when the selected text layer uses an uploaded font. A dialog says how many text layers use it (they fall back to a default sans-serif) and that it can be undone. Removing drops the font from the project and from exports; undo brings it back. Tests: tests/font-upload (42).

@@ -48,6 +48,7 @@ A.cleanFonts = function(list){
   return out;
 };
 A.fontFileName = f => f.family.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.' + f.ext;
+A.fontFamilyOf = ff => { const m = /^\s*"([^"]+)"/.exec(String(ff || '')); return m ? m[1] : ''; };
 A.fontList = () => A.FONTS.concat(A.cleanFonts(A.state && A.state.fonts).map(f => ['"' + f.family + '", sans-serif', f.family + ' (uploaded)']));
 /* @font-face rules for the export: files are referenced as fonts/<file>, embedded as data URIs wherever the output must be self-contained */
 A.fontFaceCss = function(){
@@ -1973,7 +1974,10 @@ function buildInspector(){
     const fi = document.createElement('input'); fi.type = 'file'; fi.accept = '.woff2,.woff,.ttf,.otf'; fi.hidden = true; fi.id = 'font-input';
     ub.onclick = () => fi.click();
     fi.onchange = async () => { const f = fi.files[0]; fi.value = ''; if(!f) return; try{ const r = await A.addFont(f); const sel = A.sel.map(id => A.find(id)).filter(x => x && x.node && !x.node.children && A.TYPES[x.node.type].textual); if(sel.length){ applyProp('ff', '"' + r.family + '", sans-serif', true); } A.toast('Font "' + r.family + '" added to this project'); }catch(e){ A.toast(e.message || 'Could not add the font', true); } };
-    s.appendChild(ub); s.appendChild(fi);
+    const rb = document.createElement('button'); rb.className = 'btn outline danger'; rb.id = 'font-remove'; rb.style.marginTop = '6px'; rb.hidden = true; rb.textContent = 'Remove this font';
+    rb.onclick = () => { const fam = rb.dataset.family; if(!fam) return; let uses = 0; A.walk(A.state.root, n => { if(A.fontFamilyOf(n.ff) === fam) uses++; });
+      ui.confirm('Remove font', 'Remove the uploaded font "' + fam + '" from this project?' + (uses ? ' ' + uses + ' text layer' + (uses > 1 ? 's use' : ' uses') + ' it and will fall back to a default sans-serif font.' : '') + ' You can undo this.', 'Remove font', () => { A.removeFont(fam); A.toast('Font "' + fam + '" removed'); }, true); };
+    s.appendChild(ub); s.appendChild(rb); s.appendChild(fi);
     let sig = ''; A.syncFontOptions = () => { const el = INS.fields.ff && INS.fields.ff.el; if(!el) return; const l = A.fontList(); const g = J(l); if(g === sig) return; sig = g; const v = el.value; el.innerHTML = l.map(o => '<option value="' + A.escAttr(o[0]) + '">' + A.esc(o[1]) + '</option>').join(''); el.value = v; };
     function J(x){ return JSON.stringify(x); } }
   const t1 = document.createElement('div'); t1.className = 'grid2'; t1.style.marginTop = '8px';
@@ -2032,7 +2036,9 @@ function renderShadows2(n){
     del.onclick = () => { n.shx.splice(i, 1); if(!n.shx.length) delete n.shx; A.commit(); };
     const g = document.createElement('div'); g.className = 'grid3'; g.append(mk('x', 'X'), mk('y', 'Y'), mk('b', 'B', 0), mk('s', 'S'));
     const g2 = document.createElement('div'); g2.className = 'sh2-tools'; const al = document.createElement('span'); al.className = 'u'; al.textContent = '%'; const aw = document.createElement('label'); aw.className = 'fld'; aw.style.width = '76px'; aw.appendChild(alpha); alpha.style.width = '100%'; const ins = document.createElement('label'); ins.className = 'fld'; ins.style.cssText = 'display:flex;align-items:center;gap:4px;flex:none'; ins.innerHTML = '<input type="checkbox" class="sh2-inset" aria-label="Shadow ' + (i + 2) + ' inset"><span>Inset</span>'; const ic2 = ins.querySelector('input'); ic2.checked = e.i === true; ic2.addEventListener('change', () => { if(ic2.checked) e.i = true; else delete e.i; lst.dataset.key = n.id + JSON.stringify(n.shx); A.commit(); });
-    g2.append(cp, aw, al, ins, del);
+const mv = (dir, label, txt) => { const b = document.createElement('button'); b.className = 'btn sm icon-o sh2-mv'; b.dataset.dir = dir; b.type = 'button'; b.textContent = txt; b.setAttribute('aria-label', 'Move shadow ' + (i + 2) + ' ' + label); b.disabled = dir === 'down' && i >= n.shx.length - 1;
+      b.onclick = () => { const x = n.shx; if(dir === 'up'){ if(i === 0){ const t = n.sh; n.sh = x[0]; x[0] = t; } else { const t = x[i - 1]; x[i - 1] = x[i]; x[i] = t; } } else { const t = x[i + 1]; x[i + 1] = x[i]; x[i] = t; } A.commit(); }; return b; };
+    g2.append(cp, aw, al, ins, mv('up', 'up', '↑'), mv('down', 'down', '↓'), del);
     r.append(g, g2); lst.appendChild(r);
   });
 }
@@ -2049,6 +2055,7 @@ ui.renderInspector = function(){
   S.shape.hidden = !(single && first.type === 'shape'); S.polygon.hidden = !(single && first.type === 'polygon'); S.button.hidden = !(has && types.has('button')); S.frame.hidden = !(has && (types.has('frame') || types.has('container'))); S.image.hidden = !(single && first.type === 'image');
   S.html.hidden = !(single && first.type === 'html'); S.content.hidden = !(single && A.TYPES[first.type].textual);
   S.type.hidden = !anyText;
+  { const rb = $('#font-remove'); if(rb){ const fam = (has && first && A.TYPES[first.type].textual) ? A.fontFamilyOf(first.ff) : ''; const own = fam && A.cleanFonts(A.state.fonts).some(f => f.family === fam); rb.hidden = !own; rb.dataset.family = own ? fam : ''; } }
   S.shadows2.hidden = !(single && !first.children && first.type !== 'line'); if(!S.shadows2.hidden) renderShadows2(first);
   { const ic = $('#sh-inset'); if(ic) ic.checked = !!(has && first.sh && first.sh.i === true); }
   { const fb = $('#flt-box'); if(fb){ fb.hidden = !has || leaves.some(l => l.type === 'line'); const f = (has && A.cleanFlt(first.flt)) || {}; fb.querySelectorAll('.flt-in').forEach(i => { if(document.activeElement !== i) i.value = f[i.dataset.k] !== undefined ? f[i.dataset.k] : A.FLT[i.dataset.k][4]; }); } }
