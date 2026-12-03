@@ -449,6 +449,9 @@ A.normalizeState = function(p){
   fix(st.root); return st;
 };
 
+/* Gradient fill: optional node.grad = {k:'linear'|'radial', a:angle 0-360, c1, c2}. Missing or invalid means the plain fill is used. */
+A.gradOk = g => !!g && typeof g === 'object' && (g.k === 'linear' || g.k === 'radial') && typeof g.a === 'number' && isFinite(g.a) && typeof g.c1 === 'string' && typeof g.c2 === 'string' && /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.]+\s*(,\s*[\d.]+\s*){2,3}\)|transparent)$/i.test(g.c1.trim()) && /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.]+\s*(,\s*[\d.]+\s*){2,3}\)|transparent)$/i.test(g.c2.trim());
+A.gradCss = g => !A.gradOk(g) ? '' : (g.k === 'radial' ? `radial-gradient(circle, ${g.c1.trim()}, ${g.c2.trim()})` : `linear-gradient(${A.round(((g.a % 360) + 360) % 360)}deg, ${g.c1.trim()}, ${g.c2.trim()})`);
 /* ---------- CSS generation (single source for canvas + export) ---------- */
 A.cssProps = function(n, par){
   const p = {}; const og = A.originOf(par);
@@ -456,6 +459,7 @@ A.cssProps = function(n, par){
   p['width'] = A.round(n.w) + 'px'; p['height'] = A.round(n.h) + 'px';
   if(n.rot) p['transform'] = 'rotate(' + A.round(n.rot) + 'deg)';
   if(n.fill) p['background'] = n.fill;
+  { const g = A.gradCss(n.grad); if(g) p['background'] = g; }
   if(n.opacity !== 1) p['opacity'] = n.opacity;
   if(n.bw > 0 && n.type !== 'line' && n.bs !== 'none') p['border'] = n.bw + 'px ' + (['dashed','dotted','double'].includes(n.bs) ? n.bs : 'solid') + ' ' + n.bc; else p['border'] = '0';
   if(n.type === 'line' && (n.bs === 'dashed' || n.bs === 'dotted') && n.fill){ const d = n.bs === 'dashed' ? 10 : 4, g = n.bs === 'dashed' ? 6 : 6; p['background'] = `repeating-linear-gradient(90deg, ${n.fill} 0 ${d}px, transparent ${d}px ${d+g}px)`; }
@@ -1831,6 +1835,12 @@ function buildInspector(){
   // appearance
   s = section('appearance', 'Appearance');
   s.appendChild(row('Fill', colorField('fill', {clear:true, aria:'Fill color'})));
+  { const g = document.createElement('div'); g.id = 'grad-box'; g.className = 'row';
+    g.innerHTML = '<span class="lbl2">Gradient</span><select id="grad-k" aria-label="Gradient type"><option value="">None</option><option value="linear">Linear</option><option value="radial">Radial</option></select><input id="grad-a" type="number" min="0" max="360" step="5" aria-label="Gradient angle" style="width:60px"><input id="grad-c1" type="color" aria-label="Gradient start color"><input id="grad-c2" type="color" aria-label="Gradient end color">';
+    const upd = commit => { const n = targets()[0]; if(!n) return; const k = $('#grad-k').value; if(!k){ if(n.grad === undefined) return; delete n.grad; } else n.grad = {k, a:A.clamp(parseFloat($('#grad-a').value) || 0, 0, 360), c1:$('#grad-c1').value, c2:$('#grad-c2').value}; commit ? A.commit() : A.live(); };
+    g.querySelectorAll('select').forEach(e => e.addEventListener('change', () => upd(true)));
+    g.querySelectorAll('input').forEach(e => { e.addEventListener('input', () => upd(false)); e.addEventListener('change', () => upd(true)); });
+    s.appendChild(g); }
   s.appendChild(row('Opacity', slider('opacity', {min:0, max:100, aria:'Opacity', unit:'%', scale:100})));
   s.appendChild(row('Border', colorField('bc', {aria:'Border color'}), (() => { const f = numField('', 'bw', {min:0, aria:'Border width', unit:'px'}); f.style.width = '70px'; f.style.flex = 'none'; f.querySelector('label').style.display = 'none'; return f; })()));
   s.appendChild(row('Stroke', selectField('bs', [['solid','Solid'],['dashed','Dashed'],['dotted','Dotted'],['double','Double'],['none','None']], 'Stroke style')));
@@ -1967,6 +1977,7 @@ ui.renderInspector = function(){
   S.html.hidden = !(single && first.type === 'html'); S.content.hidden = !(single && A.TYPES[first.type].textual);
   S.type.hidden = !anyText;
   S.shadows2.hidden = !(single && !first.children && first.type !== 'line'); if(!S.shadows2.hidden) renderShadows2(first);
+  { const gb = $('#grad-box'); if(gb){ gb.hidden = !(single && !first.children && first.type !== 'line'); const g = (single && A.gradOk(first.grad)) ? first.grad : null; const set = (id, v) => { const e = $(id); if(e && document.activeElement !== e) e.value = v; }; set('#grad-k', g ? g.k : ''); set('#grad-a', g ? g.a : 90); set('#grad-c1', g ? toHex(g.c1) : '#7b8bff'); set('#grad-c2', g ? toHex(g.c2) : '#ffffff'); } }
   if(has){
     const bb = tops.length === 1 && !tops[0].children ? first : A.bbox(tops);
     const setv = (k, v, dflt) => { const f = INS.fields[k]; if(f && document.activeElement !== f.el) f.el.value = v; };
@@ -2420,6 +2431,8 @@ async function parse(html, css){
       const tf = cs.transform; if(tf && tf !== 'none'){ const mt = /matrix\(([^)]+)\)/.exec(tf); if(mt){ const v = mt[1].split(',').map(parseFloat); n.rot = A.round(Math.atan2(v[1], v[0]) * 180 / Math.PI, 1); } }
       n.visible = !el.hasAttribute('hidden'); if(cs.display === 'none' && !el.hasAttribute('hidden')) n.hid = true; n.locked = el.dataset.locked === 'true';
       n.fill = colorOf(cs.backgroundColor); n.opacity = A.clamp(num(cs.opacity), 0, 1);
+      { const bi = String(cs.backgroundImage || ''), C = '(rgba?\\([^)]*\\)|#[0-9a-f]{3,8}|transparent)', m = bi.match(new RegExp('^(linear|radial)-gradient\\(\\s*(?:([\\d.]+)deg|circle(?: at 50% 50%)?)?\\s*,?\\s*' + C + '\\s*,\\s*' + C + '\\s*\\)$', 'i'));
+        if(m && type !== 'line'){ const g = {k:m[1].toLowerCase(), a:m[2] !== undefined ? parseFloat(m[2]) : 180, c1:m[3], c2:m[4]}; if(A.gradOk(g)) n.grad = g; } }
       const bw = num(cs.borderTopWidth); n.bw = cs.borderTopStyle === 'none' ? 0 : bw; n.bc = colorOf(cs.borderTopColor) || '#000000';
       const rad = cs.borderTopLeftRadius;
       if(rad.includes('%')){ const pct = num(rad); if(type !== 'circle' && pct >= 50) n.br = 9999; else if(type !== 'circle' && pct > 0){ n.br = A.round(Math.min(n.w, n.h) * pct / 100); notes.push('border-radius ' + rad.trim() + ' imported as ' + n.br + 'px'); } }
@@ -2637,7 +2650,8 @@ A.normalizeState = function(p){
   const st = normState0.apply(this, arguments);
   if(st.fonts !== undefined){ const f = A.cleanFonts(st.fonts); if(f.length) st.fonts = f; else delete st.fonts; }
   A.walk(st.root, n => { if(n.rs !== undefined){ const c = n.children ? cleanRsGroup(n.rs) : A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; }
-    if(n.shx !== undefined){ const x = cleanShx(n.shx); if(x.length) n.shx = x; else delete n.shx; } });
+    if(n.shx !== undefined){ const x = cleanShx(n.shx); if(x.length) n.shx = x; else delete n.shx; }
+    if(n.grad !== undefined){ if(A.gradOk(n.grad)) n.grad = {k:n.grad.k, a:A.clamp(n.grad.a, 0, 360), c1:n.grad.c1.trim(), c2:n.grad.c2.trim()}; else delete n.grad; } });
   if(st.vp && typeof st.vp === 'object'){ const v = st.vp, ok = k => typeof v[k] === 'number' && isFinite(v[k]) && v[k] >= 1 && v[k] <= 20000; if(!['desktop', 'laptop', 'tablet', 'mobile', 'custom'].includes(v.preset)) v.preset = 'desktop'; ['w', 'h', 'dw', 'dh'].forEach(k => { if(!ok(k)) delete v[k]; }); } else if(st.vp !== undefined) delete st.vp;
   if(st.bps !== undefined){ const b = st.bps; const t = b && +b.tablet, m = b && +b.mobile;
     if(!b || typeof b !== 'object' || Array.isArray(b) || !isFinite(t) || !isFinite(m) || m < 200 || t > 4000 || m >= t) delete st.bps;

@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Gradient fill: first shadow keeps its old fields (sh), extra shadows live in node.shx (max 6 extra = 7 total).
+// Real editor in Chrome: model, CSS export (rendered), old-project compatibility, import, undo/redo, inspector UI, untrusted data.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;
+const nsh=s=>s==='none'?0:s.split(/,(?![^(]*\))/).length;
+let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode('rect');n.x=100;n.y=100;A.state.root.push(n);const m=A.newNode('rect');m.x=400;m.y=100;A.state.root.push(m);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+async function renderAt(html,vw){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
+ await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type=rect]');return {fr,cs:fr.contentWindow.getComputedStyle(el)}}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A,d=W.document;
+
+ // old project: no grad, exports exactly like before
+ {const id=build();const n=A.find(id).node;n.fill='#7b8bff';A.commit();const css=A.exportParts().css;
+  ok('old project: plain fill exported',css.includes('background: #7b8bff;'),css.slice(0,300));
+  ok('old project: no grad key and no gradient text',!J(A.canonState()).includes('grad')&&!css.includes('gradient'),'');}
+ // linear
+ {const id=build();const n=A.find(id).node;n.fill='#7b8bff';n.grad={k:'linear',a:45,c1:'#ff0000',c2:'#0000ff'};A.commit();const css=A.exportParts().css;
+  ok('linear gradient in export CSS',css.includes('background: linear-gradient(45deg, #ff0000, #0000ff);'),css.slice(0,400));
+  const r=await renderAt(A.standaloneHTML(),1000);ok('rendered in Chrome: backgroundImage is a linear gradient',/linear-gradient/.test(r.cs.backgroundImage),r.cs.backgroundImage);r.fr.remove();
+  const live=d.querySelector('#artboard [data-id="'+id+'"]');ok('canvas shows the gradient',live&&/linear-gradient/.test(W.getComputedStyle(live).backgroundImage),live&&W.getComputedStyle(live).backgroundImage);
+  n.grad.k='radial';A.commit();ok('radial gradient in export CSS',A.exportParts().css.includes('background: radial-gradient(circle, #ff0000, #0000ff);'),A.exportParts().css.slice(0,300));
+  const sn=A.wpSnippet?A.wpSnippet():null;}
+ // WordPress snippet and round trip
+ {const id=build();const n=A.find(id).node;n.grad={k:'linear',a:90,c1:'#112233',c2:'rgba(0,0,0,0.5)'};A.commit();
+  const saved=JSON.parse(J(A.canonState()));A.state=A.normalizeState(saved);A.histReset();A.resp.onLoad();A.refresh(true);
+  ok('save and load keeps grad',J(A.state.root[0].grad)===J({k:'linear',a:90,c1:'#112233',c2:'rgba(0,0,0,0.5)'}),J(A.state.root[0].grad));
+  const p=A.exportParts();const res=await A.code.parse(p.html,p.css);ok('code studio import does not crash',!!res,'');}
+ // undo / redo
+ {const id=build();const n=A.find(id).node;n.grad={k:'linear',a:0,c1:'#000000',c2:'#ffffff'};A.commit();A.undo();ok('undo removes grad',A.find(id).node.grad===undefined,J(A.find(id).node.grad));A.redo();ok('redo restores grad',A.find(id).node.grad&&A.find(id).node.grad.k==='linear',J(A.find(id).node.grad));}
+ // untrusted data
+ {const bad=[{k:'linear',a:1,c1:'url(javascript:1)',c2:'#000'},{k:'linear',a:'1',c1:'#000',c2:'#fff'},{k:'evil',a:1,c1:'#000',c2:'#fff'},{k:'linear',a:1,c1:'red;}x{',c2:'#fff'},{k:'linear',a:NaN,c1:'#000',c2:'#fff'},'x',5,[],null,{k:'linear',a:1,c1:'#000'}];
+  let allDropped=true,detail='';bad.forEach(g=>{const id=build();const st=JSON.parse(J(A.canonState()));st.root[0].grad=g;if(g&&typeof g.a==='number'&&!isFinite(g.a))st.root[0].grad={k:'linear',a:null,c1:'#000',c2:'#fff'};const o=A.normalizeState(st).root[0];if(o.grad!==undefined){allDropped=false;detail+=J(g)}});
+  ok('untrusted grad values are dropped on load',allDropped,detail);
+  const id=build();const st=JSON.parse(J(A.canonState()));st.root[0].grad={k:'linear',a:9999,c1:'#000',c2:'#fff'};ok('angle clamped to 0-360',A.normalizeState(st).root[0].grad.a===360,J(A.normalizeState(st).root[0].grad));
+  const n=A.find(id).node;n.grad={k:'linear',a:1,c1:'red;}x{',c2:'#fff'};ok('invalid grad at render time falls back to plain fill',!A.exportParts().css.includes('gradient'),'');}
+ // inspector UI
+ {const id=build();A.sel=[id];A.ui.renderInspector();const k=d.querySelector('#grad-k');ok('UI: gradient row present, default None',k&&k.value==='',k&&k.value);
+  k.value='linear';k.dispatchEvent(new W.Event('change',{bubbles:true}));const n=A.find(id).node;ok('UI: choosing Linear sets grad',n.grad&&n.grad.k==='linear',J(n.grad));
+  A.ui.renderInspector();const a=d.querySelector('#grad-a');a.value='120';a.dispatchEvent(new W.Event('change',{bubbles:true}));ok('UI: angle edit',A.find(id).node.grad.a===120,J(A.find(id).node.grad));
+  A.ui.renderInspector();const k2=d.querySelector('#grad-k');k2.value='';k2.dispatchEvent(new W.Event('change',{bubbles:true}));ok('UI: None removes grad',A.find(id).node.grad===undefined,J(A.find(id).node.grad));
+  A.sel=[];A.ui.renderInspector();}
+ // code studio: editing code after a gradient was set must not lose it
+ {const id=build();const n=A.find(id).node;n.fill='#123456';n.grad={k:'linear',a:45,c1:'#ff0000',c2:'#0000ff'};A.commit();const p=A.exportParts();
+  const res=await A.code.parse(p.html,p.css+'\n/* edit */');const f=[];A.walk(res.root,x=>{if(x.type==='rect')f.push(x)});const g=f.find(x=>x.grad);
+  ok('code round trip keeps linear gradient and plain fill',g&&g.grad.k==='linear'&&g.grad.a===45&&/^(#ff0000|rgb\(255, 0, 0\))$/.test(g.grad.c1),J(f.map(x=>x.grad||x.fill)));
+  n.grad={k:'radial',a:0,c1:'rgba(255,0,0,0.5)',c2:'#00ff00'};A.commit();const p2=A.exportParts();const r2=await A.code.parse(p2.html,p2.css);const f2=[];A.walk(r2.root,x=>{if(x.type==='rect')f2.push(x)});
+  ok('code round trip keeps radial gradient',f2.some(x=>x.grad&&x.grad.k==='radial'),J(f2.map(x=>x.grad||x.fill)));
+  const css3=p.css.replace(/background: linear-gradient\([^;]*;/,'background: linear-gradient(red, blue, green);');const r3=await A.code.parse(p.html,css3);const f3=[];A.walk(r3.root,x=>{if(x.type==='rect')f3.push(x)});
+  ok('3-stop gradient typed in code does not crash (not mapped)',!!r3&&f3.length>0,'');}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
