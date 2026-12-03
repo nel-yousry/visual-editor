@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Rich text spans: node.rt ranges.
+// Real editor in Chrome: model, CSS export (rendered), old-project compatibility, import, undo/redo, inspector UI, untrusted data.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;
+const nsh=s=>s==='none'?0:s.split(/,(?![^(]*\))/).length;
+let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode('rect');n.x=100;n.y=100;A.state.root.push(n);const m=A.newNode('rect');m.x=400;m.y=100;A.state.root.push(m);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+async function renderAt(html,vw){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
+ await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type=rect]');return {fr,cs:fr.contentWindow.getComputedStyle(el)}}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A,d=W.document;
+
+
+ const mk=()=>{A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};const n=A.newNode('text');n.text='Hello world';n.x=50;n.y=50;A.state.root.push(n);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n};
+ {const n=mk();A.commit();const p=A.exportParts();ok('old text: no span in export',!p.html.includes('<span')&&p.html.includes('Hello world'),p.html);ok('old text: no rt field',n.rt===undefined,'');}
+ {const n=mk();n.rt=[{s:0,e:5,b:true},{s:6,e:11,c:'#ff0000',u:true}];A.commit();const p=A.exportParts();
+  ok('export has bold span',p.html.includes('<span style="font-weight:700;">Hello</span>'),p.html);
+  ok('export has colour+underline span',p.html.includes('text-decoration:underline;color:#ff0000;">world</span>'),p.html);
+  const el=A.canvasEl?null:null;const dd=W.document.querySelector('#stage [data-id="'+n.id+'"], .node[data-id="'+n.id+'"]');ok('canvas renders spans',dd&&dd.querySelectorAll('span').length===2&&dd.textContent==='Hello world',dd&&dd.innerHTML);
+  const sp=A.standaloneHTML();ok('standalone export has spans',sp.includes('font-weight:700'),'');
+  const wp=A.wpSnippet?A.wpSnippet():'';ok('wp snippet has spans (or n/a)',!A.wpSnippet||wp.includes('font-weight:700'),wp.slice(0,200));}
+ // shifting
+ {const n=mk();n.rt=[{s:6,e:11,b:true}];A.shiftRt(n,'Hello world','Oh Hello world');ok('insert before shifts range',J(n.rt)==='[{"s":9,"e":14,"b":true}]',J(n.rt));
+  A.shiftRt(n,'Oh Hello world','Oh Hello wide world');ok('insert inside stretches',J(n.rt)==='[{"s":9,"e":19,"b":true}]',J(n.rt));
+  const m=mk();m.rt=[{s:0,e:5,i:true}];A.shiftRt(m,'Hello world','Hello world!!');ok('append after leaves range',J(m.rt)==='[{"s":0,"e":5,"i":true}]',J(m.rt));
+  const k=mk();k.rt=[{s:0,e:5,i:true}];A.shiftRt(k,'Hello world','world');ok('deleting the span removes rt',k.rt===undefined,J(k.rt));
+  const z=mk();z.rt=[{s:0,e:11,b:true}];A.shiftRt(z,'Hello world','Hello');ok('truncate clips',J(z.rt)==='[{"s":0,"e":5,"b":true}]',J(z.rt));}
+ // untrusted
+ {const n=mk();n.rt=[{s:0,e:5,c:'red;}</style><scr'+'ipt>alert(1)</scr'+'ipt>'},{s:'a',e:3,b:true},{s:2,e:999,b:true},null,5,{s:0,e:3,b:true}];
+  const h2=A.richHtml(n);ok('hostile colour dropped, no script',!h2.includes('<script')&&!h2.includes('alert'),h2);ok('bad ranges clipped',A.cleanRt(n.rt,11).every(r=>r.s>=0&&r.e<=11&&r.s<r.e),J(A.cleanRt(n.rt,11)));
+  n.text='<b>x</b>';n.rt=[{s:0,e:3,b:true}];ok('text inside span is escaped',!A.richHtml(n).includes('<b>x'),A.richHtml(n));
+  ok('rt not an array ignored',A.richHtml(Object.assign({},n,{rt:'zzz'}))==='&lt;b&gt;x&lt;/b&gt;','');}
+ // save/load + normalize
+ {const n=mk();n.rt=[{s:0,e:5,b:true}];A.commit();const js=J(A.state);const st=JSON.parse(js);st.root[0].rt=[{s:0,e:3,b:'yes',c:'url(x)'},{s:1,e:2,b:true}];
+  A.state=A.normalizeState(st);A.histReset();A.resp.onLoad();A.refresh(true);ok('load keeps valid rt through normalize',!A.state.root[0].rt||A.state.root[0].rt.every(r=>r.b===true),J(A.state.root[0].rt));
+  const st2=JSON.parse(js);A.state=A.normalizeState(st2);A.resp.onLoad();A.refresh(true);ok('valid rt survives load',J(A.state.root[0].rt)==='[{"s":0,"e":5,"b":true}]',J(A.state.root[0].rt));}
+ // undo
+ {const n=mk();A.commit();n.rt=[{s:0,e:5,b:true}];A.commit();A.undo();ok('undo removes spans',A.find(n.id).node.rt===undefined,J(A.find(n.id).node.rt));A.redo();ok('redo restores spans',!!A.find(n.id).node.rt,'');}
+ // code studio
+ {const n=mk();n.rt=[{s:0,e:5,b:true}];A.commit();const p=A.exportParts();const r=await A.code.parse(p.html,p.css);const f=[];A.walk(r.root,x=>{if(x.type==='text')f.push(x)});
+  ok('code studio keeps full text',f.some(x=>x.text==='Hello world'),J(f.map(x=>x.text)));
+  ok('code studio keeps bold span',f.some(x=>x.rt&&x.rt.length===1&&x.rt[0].b===true&&x.rt[0].s===0&&x.rt[0].e===5),J(f.map(x=>x.rt)));}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

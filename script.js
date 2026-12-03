@@ -472,6 +472,23 @@ A.cleanFlt = f => { if(!f || typeof f !== 'object' || Array.isArray(f)) return n
 A.filterCss = n => { const parts = []; if(n.blur > 0) parts.push('blur(' + n.blur + 'px)'); const f = A.cleanFlt(n.flt); if(f) Object.keys(A.FLT).forEach(k => { if(f[k] !== undefined) parts.push(A.FLT[k][0] + '(' + f[k] + A.FLT[k][1] + ')'); }); return parts.join(' '); };
 /* One shadow as CSS. Optional spread (e.s, px) and inset (e.i === true); without them the text is exactly what older versions wrote. */
 A.shadowStr = e => (e.i === true ? 'inset ' : '') + `${e.x}px ${e.y}px ${e.b}px ` + ((typeof e.s === 'number' && isFinite(e.s) && e.s) ? e.s + 'px ' : '') + e.c;
+/* Rich text spans: optional node.rt = [{s, e, b?, i?, u?, c?}] = character ranges over node.text (sorted, no overlap): bold, italic, underline, colour. No rt means plain text, exactly as before. */
+A.cleanRt = (rt, len) => { if(!Array.isArray(rt)) return null; const out = []; let last = 0;
+  rt.slice(0, 500).filter(r => r && typeof r === 'object').map(r => ({s:r.s, e:r.e, b:r.b, i:r.i, u:r.u, c:r.c})).filter(r => Number.isInteger(r.s) && Number.isInteger(r.e)).sort((a, b) => a.s - b.s).forEach(r => {
+    const s0 = Math.max(r.s, last), e0 = Math.min(r.e, len); if(e0 <= s0) return; const o = {s:s0, e:e0};
+    if(r.b === true) o.b = true; if(r.i === true) o.i = true; if(r.u === true) o.u = true; if(typeof r.c === 'string' && r.c && A.okColor(r.c)) o.c = r.c;
+    if(Object.keys(o).length > 2){ out.push(o); last = e0; } });
+  return out.length ? out : null; };
+A.richHtml = n => { const t = String(n.text || ''), rt = A.cleanRt(n.rt, t.length); if(!rt) return A.esc(t); let o = '', p = 0;
+  rt.forEach(r => { o += A.esc(t.slice(p, r.s)); const st = (r.b ? 'font-weight:700;' : '') + (r.i ? 'font-style:italic;' : '') + (r.u ? 'text-decoration:underline;' : '') + (r.c ? 'color:' + r.c + ';' : ''); o += '<span style="' + A.escAttr(st) + '">' + A.esc(t.slice(r.s, r.e)) + '</span>'; p = r.e; });
+  return o + A.esc(t.slice(p)); };
+/* After the text of a node changed from oldT to newT, move its ranges: keep what is before the edit, shift what is after, stretch what contains it. */
+A.shiftRt = (n, oldT, newT) => { if(!Array.isArray(n.rt)) return; oldT = String(oldT || ''); newT = String(newT || ''); if(oldT === newT) return;
+  let p = 0; const ml = Math.min(oldT.length, newT.length); while(p < ml && oldT[p] === newT[p]) p++;
+  let q = 0; while(q < ml - p && oldT[oldT.length - 1 - q] === newT[newT.length - 1 - q]) q++;
+  const oldEnd = oldT.length - q, d = newT.length - oldT.length, newEnd = newT.length - q;
+  const ms = x => x <= p ? x : x >= oldEnd ? x + d : p, me = x => x <= p ? x : x >= oldEnd ? x + d : newEnd;
+  const r2 = n.rt.map(r => Object.assign({}, r, {s:ms(r.s), e:me(r.e)})).filter(r => r.e > r.s); const c = A.cleanRt(r2, newT.length); if(c) n.rt = c; else delete n.rt; };
 /* ---------- CSS generation (single source for canvas + export) ---------- */
 A.cssProps = function(n, par){
   const p = {}; const og = A.originOf(par);
@@ -533,7 +550,7 @@ A.exportParts = function(opts={}){
       src = A.safeImgSrc(src);
       lines.push(`    <img${attrs} src="${A.escAttr(src)}" alt="${A.escAttr(n.alt || n.name)}">`); return;
     }
-    if(T.textual) inner = A.esc(n.text || '');
+    if(T.textual) inner = A.richHtml(n);
     else if(n.type === 'html') inner = n.html || '';
     if(n.type === 'button'){ if(n.href){ const h = A.safeHref(n.href); attrs += ` href="${A.escAttr(h || '#')}"`; if(/^https?:/i.test(h||'')) attrs += ' rel="noopener"'; } else attrs += ' type="button"'; if(n.hfill) attrs += ` data-hfill="${A.escAttr(n.hfill)}"`; if(n.hcolor) attrs += ` data-hcolor="${A.escAttr(n.hcolor)}"`; }
     if(n.type === 'polygon') attrs += ` data-sides="${n.sides}"`;
@@ -696,7 +713,8 @@ function applyDom(d, n, f){
     if(!s){ d.classList.add('broken'); d.removeAttribute('src'); }
     else if(d.getAttribute('src') !== s){ d.setAttribute('src', s); }
   } else if(A.TYPES[n.type].textual){
-    if(d.contentEditable !== 'true' && d.textContent !== n.text) d.textContent = n.text;
+    if(d.contentEditable !== 'true'){ const rk = A.cleanRt(n.rt, String(n.text || '').length) ? n.text + '\u0001' + JSON.stringify(n.rt) : '';
+      if(rk){ if(d._rk !== rk){ d.innerHTML = A.richHtml(n); d._rk = rk; } } else { if(d._rk){ d.textContent = n.text; d._rk = ''; } else if(d.textContent !== n.text) d.textContent = n.text; } }
   } else if(n.type === 'html'){
     if(d._html !== n.html){ d.innerHTML = A.canvasSafeHtml(n.html || ''); d._html = n.html; }
   }
@@ -1091,13 +1109,13 @@ A.editText = function(id){
   A.editing = id; d.contentEditable = 'true'; d.spellcheck = false; d.style.textTransform = 'none'; /* innerText would otherwise return the transformed (e.g. UPPERCASE) text */ A.renderOverlay();
   d.focus(); const rg = document.createRange(); rg.selectNodeContents(d); const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
   d.addEventListener('blur', A.endEdit, {once:true});
-  d.addEventListener('input', () => { f.node.text = d.innerText.replace(/\n$/, ''); A.ui.renderInspector(); });
+  d.addEventListener('input', () => { { const o = f.node.text, nt = d.innerText.replace(/\n$/, ''); A.shiftRt(f.node, o, nt); f.node.text = nt; } A.ui.renderInspector(); });
   d.addEventListener('keydown', ev => { if(ev.key === 'Escape'){ ev.preventDefault(); d.blur(); } ev.stopPropagation(); });
 };
 A.endEdit = function(){
   const id = A.editing; if(!id) return; A.editing = null;
   const d = domMap.get(id), f = A.find(id);
-  if(d){ d.contentEditable = 'false'; if(f) f.node.text = d.innerText.replace(/\n$/, ''); }
+  if(d){ d.contentEditable = 'false'; if(f){ const o = f.node.text, nt = d.innerText.replace(/\n$/, ''); A.shiftRt(f.node, o, nt); f.node.text = nt; } d._rk = ''; }
   getSelection().removeAllRanges(); A.commit();
 };
 
@@ -1774,6 +1792,7 @@ function applyProp(prop, val, commit){
   const ts = targets(); if(!ts.length) return;
   if(prop === 'href'){ const h = A.safeHref(val); if(h === null){ ui.toast('That link type is not allowed. Use http(s), mailto, tel, # or a relative path.', true); return; } }
   ts.forEach(n => { if(prop.startsWith('sh.') || get(n, prop) !== undefined || ['text','html','src','clip'].includes(prop) || A.TYPES[n.type].textual && /^(ff|fs|fw|lh|ls|ta|color|td|italic|tt|va|wrap|ts)$/.test(prop)){
+    if(prop === 'text') A.shiftRt(n, n.text, val);
     setp(n, prop, val);
     if(prop === 'ts' && A.TSTYLES[val] && A.TYPES[n.type].textual) Object.assign(n, A.TSTYLES[val]);
     else if(A.TYPES[n.type].textual && /^(fs|fw|lh|ls)$/.test(prop) && n.ts !== 'custom') n.ts = 'custom';
@@ -2524,7 +2543,8 @@ async function parse(html, css){
       { const ff = {}, fs = cs.filter || ''; Object.keys(A.FLT).forEach(k => { const m = new RegExp(A.FLT[k][0] + '\\((-?[\\d.]+)(%|deg)?\\)').exec(fs); if(m){ let v = parseFloat(m[1]); if(A.FLT[k][1] === '%' && !m[2] && v <= 3) v *= 100; ff[k] = v; } }); const cf = A.cleanFlt(ff); if(cf) n.flt = cf; }
       if(cs.clipPath && cs.clipPath !== 'none') n.clip = cs.clipPath;
       if(A.TYPES[type].textual){
-        n.text = el.textContent; n.ff = cs.fontFamily; n.fs = num(cs.fontSize); n.fw = String(cs.fontWeight); const lh = cs.lineHeight; n.lh = lh === 'normal' ? 1.2 : A.round(num(lh) / (n.fs || 16), 2);
+        n.text = el.textContent; { const rt = []; let pos = 0; el.childNodes.forEach(c => { const L = c.textContent.length; if(c.nodeType === 1 && c.tagName === 'SPAN' && L){ const sy = c.style, o = {s:pos, e:pos + L}; if(parseInt(sy.fontWeight, 10) >= 600 || sy.fontWeight === 'bold') o.b = true; if(sy.fontStyle === 'italic') o.i = true; if((sy.textDecorationLine || sy.textDecoration || '').includes('underline')) o.u = true; const cc = sy.color && colorOf(c.ownerDocument.defaultView.getComputedStyle(c).color); if(cc) o.c = cc; if(Object.keys(o).length > 2) rt.push(o); } pos += L; }); const cl = A.cleanRt(rt, n.text.length); if(cl) n.rt = cl; }
+        n.ff = cs.fontFamily; n.fs = num(cs.fontSize); n.fw = String(cs.fontWeight); const lh = cs.lineHeight; n.lh = lh === 'normal' ? 1.2 : A.round(num(lh) / (n.fs || 16), 2);
         n.ls = cs.letterSpacing === 'normal' ? 0 : A.round(num(cs.letterSpacing), 2); n.ta = ['left','center','right','justify'].includes(cs.textAlign) ? cs.textAlign : (cs.textAlign === 'start' ? 'left' : cs.textAlign === 'end' ? 'right' : 'left');
         n.tt = ['uppercase','lowercase','capitalize'].includes(cs.textTransform) ? cs.textTransform : 'none'; n.wrap = !/^pre$|nowrap/.test(cs.whiteSpace); n.ts = el.dataset.ts || 'custom';
         n.va = type === 'button' ? (cs.alignItems === 'flex-start' ? 'top' : cs.alignItems === 'flex-end' ? 'bottom' : 'center') : (cs.display === 'flex' && cs.flexDirection === 'column' ? (cs.justifyContent === 'flex-end' ? 'bottom' : cs.justifyContent === 'center' ? 'center' : 'top') : 'top');
@@ -2735,6 +2755,7 @@ A.normalizeState = function(p){
   A.walk(st.root, n => { if(n.rs !== undefined){ const c = n.children ? cleanRsGroup(n.rs) : A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; }
     if(n.shx !== undefined){ const x = cleanShx(n.shx); if(x.length) n.shx = x; else delete n.shx; }
     if(n.sh !== undefined && n.type !== 'group'){ const c = cleanSh(n.sh); n.sh = c || {x:0, y:0, b:0, c:'rgba(0,0,0,0.35)'}; }
+    if(n.rt !== undefined){ const c = (typeof n.text === 'string') ? A.cleanRt(n.rt, n.text.length) : null; if(c) n.rt = c; else delete n.rt; }
     if(n.flt !== undefined){ const f = A.cleanFlt(n.flt); if(f) n.flt = f; else delete n.flt; }
     if(n.grad !== undefined){ if(A.gradOk(n.grad)) n.grad = {k:n.grad.k, a:A.clamp(n.grad.a, 0, 360), c1:n.grad.c1.trim(), c2:n.grad.c2.trim()}; else delete n.grad; } });
   if(st.vp && typeof st.vp === 'object'){ const v = st.vp, ok = k => typeof v[k] === 'number' && isFinite(v[k]) && v[k] >= 1 && v[k] <= 20000; if(!['desktop', 'laptop', 'tablet', 'mobile', 'custom'].includes(v.preset)) v.preset = 'desktop'; ['w', 'h', 'dw', 'dh'].forEach(k => { if(!ok(k)) delete v[k]; }); } else if(st.vp !== undefined) delete st.vp;
