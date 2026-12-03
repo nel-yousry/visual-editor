@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Hostile asset fields in an imported project: first shadow keeps its old fields (sh), extra shadows live in node.shx (max 6 extra = 7 total).
+// Real editor in Chrome: model, CSS export (rendered), old-project compatibility, import, undo/redo, inspector UI, untrusted data.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;
+const nsh=s=>s==='none'?0:s.split(/,(?![^(]*\))/).length;
+let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode('rect');n.x=100;n.y=100;A.state.root.push(n);const m=A.newNode('rect');m.x=400;m.y=100;A.state.root.push(m);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+async function renderAt(html,vw){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
+ await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type=rect]');return {fr,cs:fr.contentWindow.getComputedStyle(el)}}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A,d=W.document;
+ const P1='<img src=x onerror="window.__pwn=1">';
+ W.__pwn=0;
+ const bad={id:'hostile1',name:P1,src:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',type:P1,w:P1,h:P1,bytes:P1,thumb:P1,fav:P1,folder:P1,ext:P1};
+ let threw='';try{await A.importProjectData({project:{name:'x',artboard:{w:100,h:100,bg:'#fff',name:'a'},root:[]},assets:[bad]})}catch(e){threw=String(e)}
+ try{A.ui.showTab&&A.ui.showTab('assets');A.ui.renderAssets&&A.ui.renderAssets();A.refresh&&A.refresh(true)}catch(e){threw+=' render:'+e}
+ await new Promise(r=>setTimeout(r,600));
+ ok('hostile asset fields: no script ran after import and asset panel render',!W.__pwn,'pwn='+W.__pwn+' '+threw);
+ const html=d.querySelector('#asset-grid, .asset-grid, #assets')?d.querySelector('#asset-grid, .asset-grid, #assets').innerHTML:'';
+ ok('hostile asset fields: no injected img element with onerror in asset panel',!/onerror/i.test(html)||!d.querySelector('.asset-grid img[onerror], #assets img[onerror]'),html.slice(0,200));
+ ok('hostile asset fields: stored width/height are numbers or absent',(()=>{const a=A.assets.find(x=>x.id==='hostile1');return !a||((a.w===undefined||typeof a.w==='number')&&(a.h===undefined||typeof a.h==='number'))})(),J(A.assets.find(x=>x.id==='hostile1')&&{w:A.assets.find(x=>x.id==='hostile1').w}));
+ // legit asset keeps all its fields
+ {const px='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const c=A.cleanAsset({id:'ok1',name:'Logo',src:px,type:'image',w:640,h:480,bytes:1234,fav:true,folder:'Brand',tags:'a,b',added:5,junk:'x',file:'../../evil'});
+  ok('legit asset: known fields kept, unknown dropped',c&&c.w===640&&c.h===480&&c.bytes===1234&&c.fav===true&&c.folder==='Brand'&&c.tags==='a,b'&&c.junk===undefined&&c.file===undefined,J(c));
+  ok('asset without usable src or with bad id is rejected',A.cleanAsset({id:'a',src:'javascript:alert(1)'})===null&&A.cleanAsset({id:'a b',src:px})===null&&A.cleanAsset({id:'a',src:''})===null&&A.cleanAsset('x')===null&&A.cleanAsset(null)===null,'');
+  const c2=A.cleanAsset({id:'t1',src:px,thumb:'javascript:alert(1)',w:'9',h:-4,type:'<b>'});
+  ok('bad thumb, string or negative size and odd type are replaced',c2&&c2.thumb===undefined&&c2.w===300&&c2.h===200&&c2.type==='image',J(c2));}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

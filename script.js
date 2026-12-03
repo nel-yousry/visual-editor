@@ -344,6 +344,19 @@ A.assetFile = function(a){
   while(A.assets.some(o => o !== a && o.file === f)) f = base + '-' + (i++) + '.' + ext;
   return (a.file = f);
 };
+/* Asset records can come from an imported project file or from storage written by an older version. Keep only known fields with the right types. */
+A.cleanAsset = function(a){
+  if(!a || typeof a !== 'object' || Array.isArray(a)) return null;
+  const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', num = v => (typeof v === 'number' && isFinite(v) && v >= 0 && v <= 1e10) ? v : undefined;
+  if(typeof a.id !== 'string' || !/^[\w.-]{1,64}$/.test(a.id)) return null;
+  const src = typeof a.src === 'string' ? A.safeImgSrc(a.src) : ''; if(!src) return null;
+  const o = {id:a.id, name:str(a.name, 120) || 'image', src, type:/^[a-z]{1,12}$/.test(str(a.type, 12)) ? a.type : 'image', w:num(a.w) || 300, h:num(a.h) || 200};
+  ['bytes', 'added', 'used'].forEach(k => { const v = num(a[k]); if(v !== undefined) o[k] = v; });
+  if(typeof a.thumb === 'string'){ const t = A.safeImgSrc(a.thumb); if(t) o.thumb = t; }
+  ['fav', 'hidden', 'volatile'].forEach(k => { if(a[k] === true) o[k] = true; });
+  ['folder', 'tags'].forEach(k => { if(typeof a[k] === 'string' && a[k]) o[k] = a[k].slice(0, 120); });
+  return o;
+};
 A.addAsset = async function(a){
   if(!a.added) a.added = Date.now();
   A.assets.push(a); A.assetFile(a); const r = await A.idb.put(a);
@@ -3529,7 +3542,7 @@ A.deleteProject = async function(id){
 };
 A.importProjectData = async function(data){
   if(!data || !data.project || !Array.isArray(data.project.root)) throw new Error('bad');
-  for(const a of (data.assets || [])) if(a && a.id && a.src && !A.assetById(a.id)) await A.addAsset(a);
+  for(const raw of (Array.isArray(data.assets) ? data.assets : [])){ const a = A.cleanAsset(raw); if(a && !A.assetById(a.id)) await A.addAsset(a); }
   const st = A.normalizeState(data.project); return A.createProject(st.name + ' (imported)', st);
 };
 
@@ -3844,7 +3857,7 @@ A.startImport = async function(file){
   const small = innerWidth <= 980;
   document.body.classList.toggle('lp-open', small ? false : A.settings.lp !== false);
   document.body.classList.toggle('rp-open', small ? false : A.settings.rp !== false);
-  A.assets = await A.idb.all(); A.assets.forEach(a => A.assetFile(a));
+  A.assets = (await A.idb.all()).map(A.cleanAsset).filter(Boolean); A.assets.forEach(a => A.assetFile(a));
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
   ui.renderTools(); ui.renderInsert();
   await A.bootProjects(buildExample);
