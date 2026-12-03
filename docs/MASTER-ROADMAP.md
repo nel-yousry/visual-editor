@@ -62,7 +62,7 @@ New/open/save/duplicate/delete, autosave: DONE (`tests/save-load`, 25). Crash re
 Highlighting, line numbers, find/replace, format: DONE as features, NEEDS TESTING. Code folding: DEFERRED (owner decision, safety). Preserving comments on canvas edit: DONE and live (`tests/comment-preserve`, 20).
 
 ## Phase 7: Import/export
-HTML, CSS, JSON, assets zip, site bundle: DONE. PNG, JPG, SVG: DONE (no library). PDF: dropped by the owner (Dec 2).
+HTML, CSS, JSON, assets zip, site bundle: DONE. HTML snippet for WordPress / page builders: DONE (`tests/wp-snippet`, 20; Export menu entry copies one scoped block). PNG, JPG, SVG: DONE (no library). PDF: dropped by the owner (Dec 2).
 
 ## Security (Phase 10 detail)
 Checked against the 20-item checklist on Dec 2, 2026. Full table and open items: `docs/SECURITY-CHECKLIST.md`.

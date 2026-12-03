@@ -483,6 +483,38 @@ A.embedAssets = function(html){
   return html.replace(/src="assets\/([^"]+)"/g, (m, f) => { const a = A.assets.find(x => A.assetFile(x) === f); return a ? `src="${a.src}"` : m; });
 };
 A.standaloneHTML = function(){ const p = A.exportParts(); return A.embedAssets(A.fullDoc(p.html, p.css, 'inline')); };
+/* ---- HTML snippet for pasting into a page builder (WordPress "Custom HTML" block and similar) ----
+   One block, no <html>/<body>. Every CSS selector is prefixed with a wrapper class so nothing leaks into the host theme, and the exporter's
+   page-level rules (body, html) are left out. Fonts keep their <link>. The normal exports are unchanged. */
+A.scopeCss = function(css, scope){
+  let out = '', i = 0, segStart = 0; const stack = [];
+  const prefix = head => head.split(',').map(x => x.trim()).filter(Boolean).map(x => {
+    if(x === 'html' || x === 'body' || x === ':root') return null;
+    return scope + ' ' + x; }).filter(Boolean).join(', ');
+  const skipDepth = []; /* depth markers of dropped rules */
+  while(i < css.length){
+    const c = css[i];
+    if(c === '/' && css[i + 1] === '*'){ const e = css.indexOf('*/', i + 2); const end = e < 0 ? css.length : e + 2; if(!skipDepth.length) out += css.slice(segStart, i) + css.slice(i, end); segStart = end; i = end; continue; }
+    if(c === '{'){
+      const head = css.slice(segStart, i).trim(); const lead = css.slice(segStart, i).match(/^\s*/)[0];
+      if(/^@(media|supports)/i.test(head)){ if(!skipDepth.length) out += lead + head + ' {'; stack.push('m'); }
+      else if(head.startsWith('@')){ if(!skipDepth.length) out += lead + head + ' {'; stack.push('a'); }
+      else { const p = prefix(head); if(p){ if(!skipDepth.length) out += lead + p + ' {'; stack.push('r'); } else { skipDepth.push(stack.length); stack.push('x'); } }
+      i++; segStart = i; continue; }
+    if(c === '}'){ const k = stack.pop(); if(k === 'x'){ skipDepth.pop(); out += ''; } else out += css.slice(segStart, i) + '}'; i++; segStart = i; continue; }
+    i++;
+  }
+  return out.replace(/\n{3,}/g, '\n\n');
+};
+A.wpSnippet = function(){
+  const p = A.exportParts(); const scope = '.pnx-' + (A.slug().slice(0, 24).replace(/^-+|-+$/g, '') || 'design');
+  const fu = A.fontUrl();
+  /* the wrapper resets inherited theme styles (font, colour, line-height) so the design looks as it does standalone; padding:0 on .el undoes theme rules like div { padding } and comes before the per-element rules so those still win */
+  const css = scope + ' {\n  all: initial;\n  display: block;\n  max-width: 100%;\n  overflow-x: auto;\n}\n\n' + scope + ' .el {\n  padding: 0;\n}\n\n' + A.scopeCss(p.css, scope);
+  const body = p.html.replace(/ id="artboard"/, '');
+  const html = '<!-- ' + A.esc(A.state.name).replace(/--/g, '- -') + ': made with Pinaxel -->\n' + (fu ? '<link rel="stylesheet" href="' + A.escAttr(fu) + '">\n' : '') + '<style>\n' + css.replace(/^\s+/, '') + '</style>\n<div class="' + scope.slice(1) + '">\n' + body + '\n</div>\n';
+  return A.embedAssets(html);
+};
 
 A.download = function(name, data, mime){
   const blob = data instanceof Blob ? data : new Blob([data], {type: mime || 'text/plain'});
@@ -2940,6 +2972,12 @@ A.resetWorkspace = async function(){
 
 /* ---------- export / import ---------- */
 function exportHTML(){ if(!A.state.root.length){ ui.toast('The canvas is empty. Add something first.'); return; } A.download(A.slug() + '.html', A.standaloneHTML(), 'text/html'); ui.toast('Exported ' + A.slug() + '.html'); }
+async function copySnippet(){
+  if(!A.state.root.length){ ui.toast('The canvas is empty. Add something first.'); return; }
+  const t = A.wpSnippet();
+  try{ await navigator.clipboard.writeText(t); ui.toast('HTML snippet copied. Paste it into a Custom HTML block.'); }
+  catch(e){ A.download(A.slug() + '-snippet.html', t, 'text/html'); ui.toast('Could not copy, so the snippet was downloaded as ' + A.slug() + '-snippet.html'); }
+}
 function exportCSS(){ A.download('styles.css', A.exportParts().css, 'text/css'); ui.toast('Exported styles.css'); }
 /* ---------- image export (no libraries) ----------
    The self-contained document is wrapped in an SVG <foreignObject>, which the browser can rasterise straight onto a
@@ -3050,6 +3088,7 @@ $('#btn-export').onclick = e => ui.menu([
   {header:'Export'},
   {label:'Complete HTML (self-contained)', icon:'file', run:exportHTML},
   {label:'CSS file', icon:'code', run:exportCSS},
+  {label:'HTML snippet (WordPress / page builder)', icon:'code', run:copySnippet},
   {label:'PNG image (2x)', icon:'image', run:() => exportImage('image/png', 'png', 'PNG')},
   {label:'JPG image (2x)', icon:'image', run:() => exportImage('image/jpeg', 'jpg', 'JPG')},
   {label:'SVG image', icon:'image', run:exportSVG},

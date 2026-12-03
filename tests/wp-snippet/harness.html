@@ -1,0 +1,68 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// HTML snippet for WordPress / page builders. Checks the text (one block, scoped selectors, no page-level rules) and, more important, that it
+// RENDERS the same as the standalone export inside a hostile host page (a theme with its own body, p, * and div rules), at desktop and tablet
+// widths, and that the host page outside the snippet is not changed by it.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function frame(html,w){const fr=document.createElement('iframe');fr.style.cssText='width:'+w+'px;height:900px;border:0';fr.srcdoc=html;document.body.appendChild(fr);await new Promise(r=>fr.onload=r);await sleep(200);return fr}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code&&W.A.wpSnippet);i++)await sleep(100);await sleep(800);const A=W.A;
+ A.state={name:'My <Hero> --> test',artboard:{w:1000,h:600,bg:'#fafafa',name:'Artboard'},canvasBg:'',root:[]};
+ const a=A.newNode('rect');a.x=40;a.y=40;a.w=300;a.h=120;a.fill='#cc3300';a.br=12;a.bw=3;a.bc='#000000';a.sh={x:2,y:3,b:8,c:'rgba(0,0,0,0.3)'};a.rs={tablet:{x:200,fill:'#0033cc'}};
+ const t=A.newNode('text');t.x=40;t.y=200;t.w=400;t.h=60;t.text='Hello world';t.fs=28;t.color='#112233';t.ta='center';
+ const bt=A.newNode('button');bt.x=40;bt.y=300;bt.w=160;bt.h=48;bt.text='Click';bt.fill='#00aa55';bt.hfill='#007733';bt.href='https://example.com';
+ const c1=A.newNode('rect');c1.x=500;c1.y=40;c1.w=80;c1.h=80;c1.fill='#7700aa';const c2=A.newNode('rect');c2.x=600;c2.y=40;c2.w=80;c2.h=80;c2.fill='#aa7700';const g=A.newGroup([c1,c2],'G');g.rs={tablet:{dx:30}};
+ A.state.root.push(a,t,bt,g);A.sel=[];A.histReset();A.resp.onLoad();A.refresh(true);
+ const snip=A.wpSnippet();const parts=A.exportParts();
+ // ---- text checks ----
+ ok('snippet is one block: no doctype, html, head or body tags',!/<!doctype|<html|<head|<body/i.test(snip),snip.slice(0,200));
+ ok('snippet has one style element and one wrapper div, in that order',(snip.match(/<style>/g)||[]).length===1&&/<\/style>\n<div class="pnx-[a-z0-9-]+">/.test(snip),snip.slice(0,300));
+ const styleTxt=(/<style>([\s\S]*)<\/style>/.exec(snip)||[])[1]||'';
+ const heads=[];styleTxt.replace(/\/\*[\s\S]*?\*\//g,'').replace(/@media[^{]*\{/g,'{').replace(/(^|[}{])\s*([^{}@][^{}]*)\{/g,(m,pre,h)=>{heads.push(h.trim());return m});
+ const scope=(/<div class="(pnx-[a-z0-9-]+)">/.exec(snip)||[])[1];
+ ok('every selector is scoped under the wrapper class',heads.length>10&&heads.filter(Boolean).every(h=>h.split(',').every(x=>x.trim().startsWith('.'+scope))),J(heads.filter(Boolean).filter(h=>!h.split(',').every(x=>x.trim().startsWith('.'+scope))).slice(0,5)));
+ ok('page-level body/html rules are not carried over',!/(^|[\s}])(body|html)\s*[{,]/.test(styleTxt),styleTxt.slice(0,200));
+ ok('the universal box-sizing rule is kept but scoped',new RegExp('\\.'+scope+' \\*').test(styleTxt)&&/box-sizing: border-box/.test(styleTxt),styleTxt.slice(0,200));
+ ok('the tablet media block is kept and its rules are scoped',/@media \(max-width: 1024px\) \{[\s\S]*\.pnx-/.test(styleTxt),styleTxt.slice(-500));
+ ok('the artboard id is removed (no duplicate ids on a page); data attributes stay',!/id="artboard"/.test(snip)&&/data-type="rect"/.test(snip),'');
+ ok('project name is escaped inside the HTML comment (no way to close it or open a tag)',/^<!-- My &lt;Hero&gt; - -&gt; test: made with Pinaxel -->/.test(snip),snip.slice(0,80));
+ ok('the normal exports are unchanged by the snippet code (body rule and artboard id still in the standalone export)',/body \{/.test(parts.css)&&/id="artboard"/.test(parts.html),'');
+ // ---- render parity inside a hostile host page ----
+ const hostCss='body{margin:40px;background:#dddddd;font:20px/2 Georgia,serif;color:#900}p{margin:30px;color:#090}*{box-sizing:content-box}div{padding:7px}article{width:1100px;border:5px solid #f0f}';
+ const standalone=A.standaloneHTML();
+ const host=`<!doctype html><meta charset="utf-8"><style>${hostCss}</style><body><p id="before">Theme paragraph</p><article id="post">${snip}</article><p id="after">After</p></body>`;
+ const hostPlain=`<!doctype html><meta charset="utf-8"><style>${hostCss}</style><body><p id="before">Theme paragraph</p><article id="post"></article><p id="after">After</p></body>`;
+ for(const w of [1300,900]){
+  const fs=await frame(standalone,w),fh=await frame(host,w),fp=await frame(hostPlain,w);
+  const sd=fs.contentDocument,hd=fh.contentDocument,pd=fp.contentDocument;
+  const sa=sd.querySelector('.artboard').getBoundingClientRect(),ha=hd.querySelector('.artboard').getBoundingClientRect();
+  const props=['color','backgroundColor','fontSize','fontFamily','fontWeight','lineHeight','textAlign','borderTopWidth','borderTopColor','borderTopLeftRadius','boxShadow','opacity','display','position','boxSizing','transform','paddingTop','paddingLeft','marginTop','overflow'];
+  const els=Array.from(sd.querySelectorAll('.el'));let bad=[];
+  els.forEach(se=>{const he=hd.querySelector('[data-id="'+se.dataset.id+'"]');if(!he){bad.push('missing '+se.dataset.id);return}
+   const rs=se.getBoundingClientRect(),rh=he.getBoundingClientRect();const dx=Math.abs((rs.left-sa.left)-(rh.left-ha.left)),dy=Math.abs((rs.top-sa.top)-(rh.top-ha.top)),dw=Math.abs(rs.width-rh.width),dh=Math.abs(rs.height-rh.height);
+   if(dx>0.6||dy>0.6||dw>0.6||dh>0.6)bad.push(se.dataset.type+' geom '+[dx,dy,dw,dh].map(v=>v.toFixed(1)).join('/'));
+   const cs=fs.contentWindow.getComputedStyle(se),ch=fh.contentWindow.getComputedStyle(he);props.forEach(p=>{if(cs[p]!==ch[p])bad.push(se.dataset.type+'.'+p+': '+cs[p]+' vs '+ch[p])});});
+  ok('@'+w+'px: all '+els.length+' elements render identically in the hostile host page (geometry and '+props.length+' style properties)',els.length===5&&bad.length===0,J(bad.slice(0,6)));
+  ok('@'+w+'px: artboard is the same size',Math.abs(sa.width-ha.width)<0.6&&Math.abs(sa.height-ha.height)<0.6,J([sa.width,sa.height,ha.width,ha.height]));
+  const pc=['margin','color','boxSizing','fontSize','backgroundColor'];const pb=pd.getElementById('before'),hb=hd.getElementById('before'),pa=pd.getElementById('after'),ha2=hd.getElementById('after');
+  const diff=[];pc.forEach(p=>{if(fp.contentWindow.getComputedStyle(pb)[p]!==fh.contentWindow.getComputedStyle(hb)[p])diff.push('before.'+p);if(fp.contentWindow.getComputedStyle(pa)[p]!==fh.contentWindow.getComputedStyle(ha2)[p])diff.push('after.'+p)});
+  const bodyDiff=['margin','backgroundColor','fontSize','color'].filter(p=>fp.contentWindow.getComputedStyle(pd.body)[p]!==fh.contentWindow.getComputedStyle(hd.body)[p]);
+  ok('@'+w+'px: host page outside the snippet is not changed (paragraphs and body keep the theme styles)',diff.length===0&&bodyDiff.length===0,J({diff,bodyDiff}));
+  if(w===900){const rect=hd.querySelector('[data-type="rect"]');ok('@900px: tablet override applied inside the host (blue fill)',fh.contentWindow.getComputedStyle(rect).backgroundColor==='rgb(0, 51, 204)',fh.contentWindow.getComputedStyle(rect).backgroundColor);}
+  const hov=hd.querySelector('[data-type="button"]');
+  if(w===1300){const rule=Array.from(hd.styleSheets).flatMap(s=>Array.from(s.cssRules)).some(r=>r.selectorText&&/:hover/.test(r.selectorText)&&r.selectorText.startsWith('.'+scope));ok('button hover rule is kept and scoped',rule,'no scoped hover rule');}
+  fs.remove();fh.remove();fp.remove();
+ }
+ // ---- menu entry ----
+ W.document.querySelector('#btn-export').click();await sleep(300);
+ const items=Array.from(W.document.querySelectorAll('.menu button, .menu .mi, .menu *')).map(e=>e.textContent.trim());
+ ok('the Export menu offers the snippet',items.some(x=>/HTML snippet \(WordPress/.test(x)),J(items.slice(0,12)));
+ W.document.body.click();
+ // ---- empty and hostile content ----
+ A.state={name:'e',artboard:{w:400,h:300,bg:'#fff',name:'A'},canvasBg:'',root:[]};A.histReset();A.refresh(true);
+ let e='';try{e=A.wpSnippet();}catch(x){e='ERR '+x}
+ ok('empty canvas: snippet still builds (the menu item refuses to copy it, with a message)',typeof e==='string'&&!/^ERR/.test(e),e);
+ A.state={name:'h',artboard:{w:400,h:300,bg:'#fff',name:'A'},canvasBg:'',root:[]};const hh=A.newNode('html');hh.html='<b>keep me</b>';hh.x=0;hh.y=0;hh.w=100;hh.h=30;A.state.root.push(hh);A.histReset();A.refresh(true);
+ ok('a Custom HTML block is carried through unchanged',/<b>keep me<\/b>/.test(A.wpSnippet()),'');
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
