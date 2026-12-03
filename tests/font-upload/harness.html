@@ -1,0 +1,95 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Font upload. Fixture: a 656-byte TTF whose only visible glyph is "A", advance exactly 1.0 em, so "AAAA" at 100px is 400px wide in this font and not in any
+// fallback. Checks: add/validate, UI option, canvas rendering, export (@font-face + self-contained embedding), save/undo, Code Studio, hostile input, old projects.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const TTF="AAEAAAAKAIAAAwAgT1MvMkT/ReYAAAEoAAAAYGNtYXAAdQBbAAABlAAAADxnbHlmTqZp+AAAAdgAAAAwaGVhZB6FZKAAAACsAAAANmhoZWEGpgOIAAAA5AAAACRobXR4CcQAAAAAAYgAAAAMbG9jYQAYACQAAAHQAAAACG1heHAABQAGAAABCAAAACBuYW1lL0WXxQAAAggAAABgcG9zdAApAAMAAAJoAAAAKAABAAAAAQAAwG07r18PPPUAAwPoAAAAAN31kFAAAAAA3fWQUAAAAAADhAMgAAAAAwACAAAAAAAAAAEAAAMg/zgAAAPoAAAAZAOEAAEAAAAAAAAAAAAAAAAAAAADAAEAAAADAAQAAQAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAwNBAZAABQAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAPz8/PwAAACAAQQMgAAAAAAMgAMgAAAAAAAAAAAAAAAAAAAAgAAAD6AAAA+gAAAH0AAAAAAACAAAAAwAAABQAAwABAAAAFAAEACgAAAAGAAQAAQACACAAQf//AAAAIABB////4v/AAAEAAAAAAAAAAAAMABgAGAABAAAAAAOEAyAAAwAAMREhEQOEAyD84AABAAAAAAOEAyAAAwAAMREhEQOEAyD84AAAAAQANgABAAAAAAABAAcAAAABAAAAAAACAAcABwADAAEECQABAA4ADgADAAEECQACAA4AHFNxdWFyZUFSZWd1bGFyAFMAcQB1AGEAcgBlAEEAUgBlAGcAdQBsAGEAcgACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAkAAM=",WOFF="d09GRgABAAAAAAJcAAoAAAAAApAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAABPUy8yAAABZAAAACkAAABgRP9F5mNtYXAAAAGcAAAAMQAAADwAdQBbZ2x5ZgAAAdgAAAAfAAAAME6mafhoZWFkAAAA9AAAADYAAAA2HoVkoGhoZWEAAAEsAAAAHgAAACQGpgOIaG10eAAAAZAAAAAMAAAADAnEAABsb2NhAAAB0AAAAAgAAAAIABgAJG1heHAAAAFMAAAAGAAAACAABQAGbmFtZQAAAfgAAABPAAAAYC9Fl8Vwb3N0AAACSAAAABIAAAAoACkAAwABAAAAAQAAwG07r18PPPUAAwPoAAAAAN31kFAAAAAA3fWQUAAAAAADhAMgAAAAAwACAAAAAAAAeJxjYGRgYFb4bwEkXzAwMKQwtzAARVAAMwBSBwM2AAB4nGNgZGBgYGZgYQDRDAxMDGgAAAEtAAx4nGNgZnZknMDAysDCQBgwInPsgQBIKTA4MiuA+EDyBJp6oDgAlgUDbgAAAAPoAAAD6AAAAfQAAHicY2BgYGJgYGAGYhEgyQimWRg0gDQbkGYEyiowOP7/D+SD6f+P/h8AqwICAIwPCMoAAAAAAAAMABgAGHicY2BkAALmFmYFBmYGBkNBRUEQ+88DBhziAIJYB1EAeJwliLENwCAMBM8ECaXJBJkjPSvABC4QDQ1I7B87+Zde9wdEHgSPkL71BOPEgcTTzGX9ORjddW5dLZfW99BFZbJRFo1Mse32h5sXQXILyAB4nGNgYsAPmIFYhYEZAAD6AC0AAA==";
+const bytes=b64=>Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+const file=(b64,name)=>new File([bytes(b64)],name);
+async function frame(html,w){const fr=document.createElement('iframe');fr.style.cssText='width:'+w+'px;height:900px;border:0';fr.srcdoc=html;document.body.appendChild(fr);await new Promise(r=>fr.onload=r);await sleep(300);return fr}
+const textW=(doc,sel)=>{const el=doc.querySelector(sel);const r=doc.createRange();r.selectNodeContents(el);return r.getBoundingClientRect().width};
+const rejects=async(p)=>{try{await p;return null}catch(e){return String(e.message||e)}};
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.code&&W.A.addFont);i++)await sleep(100);await sleep(1000);const A=W.A,D=W.document;
+ A.state={name:'fonts',artboard:{w:1000,h:400,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:[]};
+ const t=A.newNode('text');t.x=20;t.y=20;t.w=900;t.h=140;t.text='AAAA';t.fs=100;t.lh=1.2;t.wrap=false;t.ts='custom';A.state.root.push(t);A.sel=[t.id];A.histReset();A.resp.onLoad();A.refresh(true);
+ await A.pm&&0;
+ const base=A.exportParts();
+ ok('project without fonts: no @font-face in the export (old exports are unchanged)',!/@font-face/.test(base.css)&&!/fonts\//.test(base.css),base.css.slice(0,80));
+ // 1. add
+ const rec=await A.addFont(file(TTF,'Square A.ttf'));
+ ok('addFont stores {family, ext, data URI} in the project state',rec.family==='Square A'&&rec.ext==='ttf'&&/^data:font\/ttf;base64,/.test(rec.src)&&A.state.fonts.length===1,J(rec&&{f:rec.family,e:rec.ext}));
+ ok('font list offers it',A.fontList().some(o=>o[1]==='Square A (uploaded)'&&o[0]==='"Square A", sans-serif'),J(A.fontList().slice(-2)));
+ const sel=Array.from(D.querySelectorAll('select')).find(s=>s.getAttribute('aria-label')==='Font family');
+ ok('the inspector font dropdown shows it',sel&&Array.from(sel.options).some(o=>o.textContent==='Square A (uploaded)'),sel&&sel.options.length);
+ ok('the Upload font button exists in the inspector',!!Array.from(D.querySelectorAll('button')).find(b=>b.textContent==='Upload font…')&&!!D.getElementById('font-input'),'missing');
+ const dup=await A.addFont(file(WOFF,'square a.woff'));
+ ok('a second upload with the same name gets a unique family',dup.family==='square a 2'||/2$/.test(dup.family),dup.family);
+ ok('and the first one keeps its name',A.state.fonts[0].family==='Square A'&&A.state.fonts.length===2,J(A.state.fonts.map(f=>f.family)));
+ A.removeFont(dup.family);
+ // 2. canvas rendering
+ t.ff='"Square A", sans-serif';A.commit();A.refresh(true);await sleep(500);
+ try{await W.document.fonts.load('100px "Square A"')}catch(e){}
+ const CVS='[data-id="'+t.id+'"]:not(.layer)';const cv=D.querySelector(CVS);
+ const scl=cv?cv.getBoundingClientRect().width/cv.offsetWidth:1;const cw=cv?textW(D,CVS)/scl:0;
+ const dbg=cv?{ff:W.getComputedStyle(cv).fontFamily,fs:W.getComputedStyle(cv).fontSize,txt:cv.textContent,st:Array.from(D.fonts).map(f=>f.family+':'+f.status),tag:cv.tagName,cls:cv.className}:null;
+ ok('the canvas uses the uploaded font: AAAA at 100px is 400px wide in canvas units (fallback fonts are not)',cv&&Math.abs(cw-400)<2,J({cw,scl,dbg}));
+ ok('the canvas has an @font-face style for it',!!D.getElementById('uf-style')&&/Square A/.test(D.getElementById('uf-style').textContent),'no style');
+ // 3. export
+ const p=A.exportParts();
+ ok('export css has an @font-face rule pointing at fonts/square-a.ttf',/@font-face \{\n  font-family: "Square A";\n  src: url\(fonts\/square-a\.ttf\) format\("truetype"\);/.test(p.css),p.css.slice(0,200));
+ ok('the CSS file stays small (no embedded font data in it)',p.css.length<20000&&!/base64/.test(p.css),p.css.length);
+ const full=A.standaloneHTML();
+ ok('standalone html is self-contained: font embedded as a data URI, no fonts/ reference left',/url\(data:font\/ttf;base64,/.test(full)&&!/url\(fonts\//.test(full),'');
+ const fs=await frame(full,1100);const sw=textW(fs.contentDocument,'[data-id="'+t.id+'"]');
+ ok('standalone export renders with the uploaded font (400px)',Math.abs(sw-400)<1.5,sw);fs.remove();
+ const snip=A.wpSnippet();const fh=await frame('<!doctype html><meta charset="utf-8"><body style="font:20px serif"><article>'+snip+'</article>',1100);const hw=textW(fh.contentDocument,'[data-id="'+t.id+'"]');
+ ok('the WordPress snippet carries the font and renders with it (400px)',/url\(data:font\/ttf/.test(snip)&&Math.abs(hw-400)<1.5,hw);fh.remove();
+ const svg=A.exportSVGText(1);ok('SVG/PNG export embeds the font',/url\(data:font\/ttf/.test(svg),'');
+ // site bundle zip contains fonts/ file
+ let cap=null;const od=A.download;A.download=(n,d,m)=>{cap={n,d,m}};
+ D.querySelector('#btn-export').click();await sleep(300);
+ const item=Array.from(D.querySelectorAll('button,.mi,div')).find(e=>e.children.length<4&&/^Site bundle/.test(e.textContent.trim()));if(item)item.click();await sleep(500);A.download=od;
+ const zb=cap?(typeof cap.d.arrayBuffer==='function'?new Uint8Array(await cap.d.arrayBuffer()):new Uint8Array(cap.d)):new Uint8Array(0);const zipTxt=new TextDecoder('latin1').decode(zb);
+ ok('the site bundle zip contains fonts/square-a.ttf and its CSS references it',/fonts\/square-a\.ttf/.test(zipTxt)&&/url\(fonts\/square-a\.ttf\)/.test(zipTxt),cap?cap.n+' '+zipTxt.length:'no download');
+ A.resp.setViewport('tablet');await sleep(300);const tp=A.exportParts();A.resp.setViewport('desktop');await sleep(300);
+ ok('exporting while the tablet viewport is active still includes the font',/@font-face/.test(tp.css)&&/url\(fonts\/square-a\.ttf\)/.test(tp.css),tp.css.slice(0,100));
+ // 4. save, undo, reload
+ await A.saveNow();const rec2=await A.readProject(A.pid);
+ ok('fonts are saved with the project',rec2.state.fonts&&rec2.state.fonts.length===1&&rec2.state.fonts[0].family==='Square A',J(rec2.state.fonts&&rec2.state.fonts.length));
+ const norm=A.normalizeState(JSON.parse(JSON.stringify(rec2.state)));ok('a saved project with fonts normalizes unchanged',norm.fonts&&norm.fonts.length===1&&norm.fonts[0].src===rec.src,'');
+ const n0=A.state.fonts.length;await A.addFont(file(WOFF,'Other.woff'));A.undo();await sleep(200);
+ ok('Undo takes an added font back out of the project',(A.state.fonts||[]).length===n0,J((A.state.fonts||[]).length));A.redo();await sleep(200);
+ ok('Redo brings it back',(A.state.fonts||[]).length===n0+1,J((A.state.fonts||[]).length));A.removeFont('Other');
+ // 5. Code Studio
+ await A.setMode('code');for(let i=0;i<100&&!(D.querySelector('#cp-css textarea')&&D.querySelector('#cp-css textarea').value);i++)await sleep(100);
+ const taC=D.querySelector('#cp-css textarea');
+ ok('Code Studio shows the @font-face rule',/@font-face/.test(taC.value)&&/fonts\/square-a\.ttf/.test(taC.value),taC.value.slice(0,120));
+ const gen=A.exportParts();const pr=await A.code.parse(gen.html,gen.css);
+ ok('importing the exported code does not report @font-face as unsupported',!(pr.unsupported||[]).some(x=>/font-face/i.test(x)),J(pr.unsupported));
+ taC.value=taC.value+'\n/* edit */\n';taC.dispatchEvent(new Event('input',{bubbles:true}));await sleep(200);D.querySelector('#code-apply').click();await sleep(1200);
+ ok('applying hand-edited code keeps the uploaded fonts in the project',A.state.fonts&&A.state.fonts.length===1,J(A.state.fonts&&A.state.fonts.length));
+ await A.setMode('visual');
+ // 6. validation of uploads
+ const big=new File([new Uint8Array(1100000)],'Big.ttf');
+ ok('over 1 MB is refused with a clear message',/larger than 1 MB/.test(await rejects(A.addFont(big))||''),'');
+ ok('wrong extension is refused',/WOFF2, WOFF, TTF or OTF/.test(await rejects(A.addFont(new File(['x'],'a.png')))||''),'');
+ ok('empty file is refused',/empty/.test(await rejects(A.addFont(new File([],'e.ttf')))||''),'');
+ ok('text renamed to .ttf is refused (magic bytes)',/not a valid TTF/.test(await rejects(A.addFont(new File(['hello world, not a font'],'fake.ttf')))||''),'');
+ ok('a WOFF file named .ttf is refused (extension and content must agree)',/not a valid TTF/.test(await rejects(A.addFont(file(WOFF,'liar.ttf')))||''),'');
+ ok('refused uploads left the project unchanged',A.state.fonts.length===1,A.state.fonts.length);
+ // 7. hostile data in project JSON
+ const evil=[{family:'x"}</style><scr'+'ipt>window.__pwn=1<\/script>',ext:'ttf',src:'data:font/ttf;base64,AAAA'},{family:'Ok1',ext:'ttf',src:'data:text/html;base64,AAAA'},{family:'Ok2',ext:'ttf',src:'data:font/ttf;base64,AAAA);}body{background:red}@x(a'},{family:'Ok3',ext:'exe',src:'data:font/exe;base64,AAAA'},{family:'Ok4',ext:'ttf',src:'javascript:1'},null,7,'x',{family:'Good',ext:'ttf',src:'data:font/ttf;base64,AAAA'},{family:'good',ext:'ttf',src:'data:font/ttf;base64,AAAA'}];
+ const cl=A.cleanFonts(evil);
+ ok('cleanFonts keeps only the one valid, de-duplicated entry',cl.length===1&&cl[0].family==='Good',J(cl.map(f=>f.family)));
+ ok('cleanFonts: non-array input gives an empty list',A.cleanFonts('x').length===0&&A.cleanFonts(null).length===0&&A.cleanFonts({}).length===0,'');
+ ok('cleanFonts: at most 12 fonts',A.cleanFonts(Array.from({length:30},(_,i)=>({family:'F'+i,ext:'ttf',src:'data:font/ttf;base64,AAAA'}))).length===12,'');
+ W.__pwn=undefined;const hs=A.normalizeState({name:'h',artboard:{w:800,h:600,bg:'#fff',name:'x'},root:[],fonts:evil});
+ A.state=hs;A.histReset();A.refresh(true);await sleep(300);const hx=A.exportParts();const hdoc=A.standaloneHTML();
+ ok('hostile fonts in a project file: only the valid one survives, no script, no CSS injection in the export',hs.fonts.length===1&&W.__pwn===undefined&&!/<script|background:red|__pwn/.test(hx.css+hdoc.slice(0,hdoc.indexOf('<body'))),J(hs.fonts.map(f=>f.family)));
+ // 8. old project (no fonts field) keeps working
+ const old=A.normalizeState({name:'old',artboard:{w:800,h:600,bg:'#fff',name:'x'},root:[{id:'o1',type:'rect',x:1,y:1,w:10,h:10}]});
+ A.state=old;A.histReset();A.refresh(true);const oe=A.exportParts();
+ ok('an old project (no fonts field) loads, renders and exports with no font rules and no fonts key',old.fonts===undefined&&!/@font-face/.test(oe.css)&&!document.getElementById('uf-style')&&!D.getElementById('uf-style'),J(Object.keys(old)));
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

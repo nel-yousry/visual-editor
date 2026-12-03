@@ -30,7 +30,60 @@ A.fontUrl = function(){
   if(!used.size) return '';
   return 'https://fonts.googleapis.com/css2?' + [...used].sort().map(f => 'family=' + A.WEBFONTS[f]).join('&') + '&display=swap';
 };
+/* ---- uploaded fonts: stored in the project (state.fonts = [{family, ext, src}]), so old projects simply have none ---- */
+A.FONT_EXT = {woff2:'woff2', woff:'woff', ttf:'truetype', otf:'opentype'};
+A.FONT_MAX = 1048576; A.FONT_TOTAL = 4194304; A.FONT_COUNT = 12;
+A.cleanFonts = function(list){
+  if(!Array.isArray(list)) return [];
+  const out = [], seen = new Set(); let total = 0;
+  for(const f of list){
+    if(out.length >= A.FONT_COUNT) break;
+    if(!f || typeof f !== 'object') continue;
+    const ext = String(f.ext || ''), fam = String(f.family || ''), src = String(f.src || '');
+    if(!A.FONT_EXT[ext] || !/^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/.test(fam) || seen.has(fam.toLowerCase())) continue;
+    if(src.indexOf('data:font/' + ext + ';base64,') !== 0 || !/^[A-Za-z0-9+\/=]+$/.test(src.slice(src.indexOf(',') + 1))) continue;
+    if(src.length > A.FONT_MAX * 1.4 || total + src.length > A.FONT_TOTAL * 1.4) continue;
+    seen.add(fam.toLowerCase()); total += src.length; out.push({family:fam, ext, src});
+  }
+  return out;
+};
+A.fontFileName = f => f.family.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.' + f.ext;
+A.fontList = () => A.FONTS.concat(A.cleanFonts(A.state && A.state.fonts).map(f => ['"' + f.family + '", sans-serif', f.family + ' (uploaded)']));
+/* @font-face rules for the export: files are referenced as fonts/<file>, embedded as data URIs wherever the output must be self-contained */
+A.fontFaceCss = function(){
+  const fs = A.cleanFonts(A.state && A.state.fonts); if(!fs.length) return '';
+  return fs.map(f => '@font-face {\n  font-family: "' + f.family + '";\n  src: url(fonts/' + A.fontFileName(f) + ') format("' + A.FONT_EXT[f.ext] + '");\n  font-display: swap;\n}').join('\n\n') + '\n\n';
+};
+A.embedFonts = function(text){
+  const fs = A.cleanFonts(A.state && A.state.fonts); if(!fs.length) return text;
+  return text.replace(/url\(fonts\/([^)]+)\)/g, (m, file) => { const f = fs.find(x => A.fontFileName(x) === file); return f ? 'url(' + f.src + ')' : m; });
+};
+A.addFont = async function(file){
+  const m = /\.(woff2|woff|ttf|otf)$/i.exec(file.name || ''); if(!m) throw new Error('Use a WOFF2, WOFF, TTF or OTF file');
+  const ext = m[1].toLowerCase();
+  if(!file.size) throw new Error('The font file is empty');
+  if(file.size > A.FONT_MAX) throw new Error('The font is larger than 1 MB (' + (file.size / 1048576).toFixed(1) + ' MB). Use a WOFF2 version.');
+  const cur = A.cleanFonts(A.state.fonts);
+  if(cur.length >= A.FONT_COUNT) throw new Error('At most ' + A.FONT_COUNT + ' fonts per project');
+  const buf = new Uint8Array(await file.arrayBuffer()); const tag = String.fromCharCode(...buf.slice(0, 4));
+  const okMagic = tag === 'wOF2' ? ext === 'woff2' : tag === 'wOFF' ? ext === 'woff' : (tag === '\u0000\u0001\u0000\u0000' || tag === 'true') ? ext === 'ttf' : tag === 'OTTO' ? ext === 'otf' : false;
+  if(!okMagic) throw new Error('That file is not a valid ' + ext.toUpperCase() + ' font');
+  if(cur.reduce((n, f) => n + f.src.length, 0) / 1.4 + file.size > A.FONT_TOTAL) throw new Error('Fonts in this project would exceed 4 MB in total');
+  let fam = file.name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9 _-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 36) || 'Custom font';
+  if(!/^[A-Za-z0-9]/.test(fam)) fam = 'F ' + fam; const taken = new Set([...cur.map(f => f.family.toLowerCase()), ...A.FONTS.map(f => f[1].toLowerCase())]);
+  let nm = fam, i = 2; while(taken.has(nm.toLowerCase())) nm = fam.slice(0, 36) + ' ' + (i++);
+  let b64 = ''; for(let k = 0; k < buf.length; k += 0x8000) b64 += String.fromCharCode.apply(null, buf.subarray(k, k + 0x8000));
+  const rec = {family:nm, ext, src:'data:font/' + ext + ';base64,' + btoa(b64)};
+  A.state.fonts = cur.concat([rec]); A.commit(); A.ensureFonts(); return rec;
+};
+A.removeFont = function(family){
+  const cur = A.cleanFonts(A.state.fonts); const next = cur.filter(f => f.family !== family); if(next.length === cur.length) return false;
+  if(next.length) A.state.fonts = next; else delete A.state.fonts; A.commit(); A.ensureFonts(); return true;
+};
 A.ensureFonts = function(){
+  { let st = document.getElementById('uf-style'); const css = A.embedFonts(A.fontFaceCss()).replace(/<\/style/gi, '');
+    if(!css){ if(st) st.remove(); } else { if(!st){ st = document.createElement('style'); st.id = 'uf-style'; document.head.appendChild(st); } if(st.textContent !== css) st.textContent = css; }
+    if(A.syncFontOptions) A.syncFontOptions(); }
   const u = A.fontUrl(); let l = document.getElementById('gf-link');
   if(!u){ if(l) l.remove(); return; }
   if(!l){ l = document.createElement('link'); l.id = 'gf-link'; l.rel = 'stylesheet'; document.head.appendChild(l); }
@@ -469,7 +522,7 @@ A.exportParts = function(opts={}){
   const rules = [];
   A.walk(st.root, (n, arr, i, parent, path) => { if(n.children) return; rules.push(`.${A.classOf(n)} {\n${A.cssText(A.cssProps(n, A.parentBox(path)))}\n}`);
     if(n.type === 'button' && (n.hfill || n.hcolor)){ const hp = {}; if(n.hfill) hp.background = n.hfill; if(n.hcolor) hp.color = n.hcolor; rules.push(`.${A.classOf(n)}:hover {\n${A.cssText(hp)}\n}`); } });
-  css = `*, *::before, *::after { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  min-height: 100vh;\n  background: ${ab.bg};\n}\n\n.artboard {\n  position: relative;\n  margin: 0 auto;\n  flex: none;\n  width: ${ab.w}px;\n  height: ${ab.h}px;\n  background: ${ab.bg};\n  overflow: hidden;\n}\n\n.el {\n  margin: 0;\n}\n\n.el[hidden] {\n  display: none !important;\n}\n\n` + rules.join('\n\n') + '\n';
+  css = A.fontFaceCss() + `*, *::before, *::after { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  min-height: 100vh;\n  background: ${ab.bg};\n}\n\n.artboard {\n  position: relative;\n  margin: 0 auto;\n  flex: none;\n  width: ${ab.w}px;\n  height: ${ab.h}px;\n  background: ${ab.bg};\n  overflow: hidden;\n}\n\n.el {\n  margin: 0;\n}\n\n.el[hidden] {\n  display: none !important;\n}\n\n` + rules.join('\n\n') + '\n';
   return {html, css};
 };
 A.fullDoc = function(body, css, mode){
@@ -480,6 +533,7 @@ A.fullDoc = function(body, css, mode){
   return `<!doctype html>\n<html lang="en">\n<head>\n  ${head}  <style>\n${indented}  </style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 };
 A.embedAssets = function(html){
+  html = A.embedFonts(html);
   return html.replace(/src="assets\/([^"]+)"/g, (m, f) => { const a = A.assets.find(x => A.assetFile(x) === f); return a ? `src="${a.src}"` : m; });
 };
 A.standaloneHTML = function(){ const p = A.exportParts(); return A.embedAssets(A.fullDoc(p.html, p.css, 'inline')); };
@@ -1832,7 +1886,14 @@ function buildInspector(){
   // typography
   s = section('type', 'Typography');
   s.appendChild(row('Style', selectField('ts', [['heading','Heading'],['subheading','Subheading'],['paragraph','Paragraph'],['body','Body'],['small','Small'],['caption','Caption'],['custom','Custom']], 'Text type')));
-  s.appendChild(row('', selectField('ff', A.FONTS, 'Font family')));
+  s.appendChild(row('', selectField('ff', A.fontList(), 'Font family')));
+  { const ub = document.createElement('button'); ub.className = 'btn outline'; ub.style.marginTop = '6px'; ub.textContent = 'Upload font…'; ub.setAttribute('aria-label', 'Upload a font file (WOFF2, WOFF, TTF or OTF)');
+    const fi = document.createElement('input'); fi.type = 'file'; fi.accept = '.woff2,.woff,.ttf,.otf'; fi.hidden = true; fi.id = 'font-input';
+    ub.onclick = () => fi.click();
+    fi.onchange = async () => { const f = fi.files[0]; fi.value = ''; if(!f) return; try{ const r = await A.addFont(f); const sel = A.sel.map(id => A.find(id)).filter(x => x && x.node && !x.node.children && A.TYPES[x.node.type].textual); if(sel.length){ applyProp('ff', '"' + r.family + '", sans-serif', true); } A.toast('Font "' + r.family + '" added to this project'); }catch(e){ A.toast(e.message || 'Could not add the font', true); } };
+    s.appendChild(ub); s.appendChild(fi);
+    let sig = ''; A.syncFontOptions = () => { const el = INS.fields.ff && INS.fields.ff.el; if(!el) return; const l = A.fontList(); const g = J(l); if(g === sig) return; sig = g; const v = el.value; el.innerHTML = l.map(o => '<option value="' + A.escAttr(o[0]) + '">' + A.esc(o[1]) + '</option>').join(''); el.value = v; };
+    function J(x){ return JSON.stringify(x); } }
   const t1 = document.createElement('div'); t1.className = 'grid2'; t1.style.marginTop = '8px';
   t1.append(numField('Sz', 'fs', {min:1, unit:'px', aria:'Font size'}), selectField('fw', [['100', 'Thin'], ['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold'], ['900', 'Black']], 'Font weight'),
     numField('LH', 'lh', {step:.05, min:.5, aria:'Line height'}), numField('LS', 'ls', {step:.1, aria:'Letter spacing', unit:'px'}));
@@ -2574,6 +2635,7 @@ const cleanRsGroup = rs => {
 const normState0 = A.normalizeState;
 A.normalizeState = function(p){
   const st = normState0.apply(this, arguments);
+  if(st.fonts !== undefined){ const f = A.cleanFonts(st.fonts); if(f.length) st.fonts = f; else delete st.fonts; }
   A.walk(st.root, n => { if(n.rs !== undefined){ const c = n.children ? cleanRsGroup(n.rs) : A.cleanRs(n.rs); if(c) n.rs = c; else delete n.rs; }
     if(n.shx !== undefined){ const x = cleanShx(n.shx); if(x.length) n.shx = x; else delete n.shx; } });
   if(st.vp && typeof st.vp === 'object'){ const v = st.vp, ok = k => typeof v[k] === 'number' && isFinite(v[k]) && v[k] >= 1 && v[k] <= 20000; if(!['desktop', 'laptop', 'tablet', 'mobile', 'custom'].includes(v.preset)) v.preset = 'desktop'; ['w', 'h', 'dw', 'dh'].forEach(k => { if(!ok(k)) delete v[k]; }); } else if(st.vp !== undefined) delete st.vp;
@@ -2986,7 +3048,7 @@ A.exportSVGText = function(scale){
   const p = A.exportParts(); const ab = A.state.artboard; const k = scale || 1;
   const w = Math.round(ab.w * k), h = Math.round(ab.h * k);
   const body = A.embedAssets(p.html);
-  const css = p.css.replace(/<\/style/gi, '<\\/style');
+  const css = A.embedFonts(p.css).replace(/<\/style/gi, '<\\/style');
   return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + ab.w + ' ' + ab.h + '">'
     + '<foreignObject x="0" y="0" width="100%" height="100%">'
     + '<div xmlns="http://www.w3.org/1999/xhtml" style="width:' + ab.w + 'px;height:' + ab.h + 'px">'
@@ -3036,6 +3098,7 @@ function exportBundle(){
   const p = A.exportParts(); const enc = new TextEncoder();
   const files = [{name:'index.html', data:enc.encode(A.fullDoc(p.html, '', 'linked'))}, {name:'styles.css', data:enc.encode(p.css)}];
   A.assets.filter(a => a.src.startsWith('data:')).forEach(a => files.push({name:'assets/' + A.assetFile(a), data:A.dataUrlBytes(a.src)}));
+  A.cleanFonts(A.state.fonts).forEach(f => files.push({name:'fonts/' + A.fontFileName(f), data:A.dataUrlBytes(f.src)}));
   A.download(A.slug() + '-site.zip', A.makeZip(files), 'application/zip'); ui.toast('Site bundle downloaded');
 }
 async function importJSON(file){ return A.startImport(file); }
