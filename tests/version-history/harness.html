@@ -1,0 +1,68 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Version history: checkpoints, restore (with the safety checkpoint and Undo), refusals (damaged revision, another project's revision, cancel),
+// de-duplication, the 40-revision cap (manual checkpoints outlive automatic ones), and the automatic checkpoint before a bulk delete.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;let W;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function waitFor(f,n=60){for(let i=0;i<n;i++){const v=f();if(v)return v;await sleep(100)}return null}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<200&&!(W.A&&W.A.store&&W.A.pid);i++)await sleep(100);await sleep(800);const A=W.A,D=W.document;
+ const rect=(n,x)=>{const r=A.newNode('rect');r.name=n;r.x=x;return r};
+ const st=(name,names)=>({name,artboard:{w:1280,h:800,bg:'#ffffff',name:'Artboard'},canvasBg:'',root:names.map((n,i)=>rect(n,i*40))});
+ const pid=await A.createProject('History test',st('History test',['a','b']));await A.saveNow();
+ const race=p=>Promise.race([p,sleep(600000).then(()=>'HANG')]);
+ const click=async label=>{const b=await waitFor(()=>Array.from(D.querySelectorAll('.dlg-back button, .dlg button')).find(x=>x.textContent.trim()===label&&!x.disabled),50);if(b)b.click();return !!b};
+ // 1. checkpoint
+ const c1=await A.saveCheckpoint('v1 two layers');
+ ok('checkpoint is stored as manual with the right count',c1&&c1.kind==='manual'&&c1.n===2&&c1.label==='v1 two layers',J(c1&&{k:c1.kind,n:c1.n,l:c1.label}));
+ const c1b=await A.saveCheckpoint('same again');
+ ok('saving an identical version again does not create a duplicate',c1b&&c1b.same===true&&(await A.store.listRevs(A.pid)).filter(r=>r.kind==='manual').length===1,J(c1b&&c1b.same));
+ // 2. change and restore
+ A.state.root.push(rect('c',200),rect('d',240));A.commit();await A.saveNow();
+ const c2=await A.saveCheckpoint('v2 four layers');
+ ok('second checkpoint has 4 layers',c2&&c2.n===4,J(c2&&c2.n));
+ A.state.root.push(rect('e',300));A.commit();await A.saveNow();
+ const before=A.state.root.length;
+ let p=A.restoreRevision(c1.rid);const clicked=await click('Restore');const res=await race(p);
+ ok('restore asks first, and confirming restores',clicked&&res===true,J({clicked,res}));
+ ok('restored canvas matches v1 (2 layers: a, b)',A.state.root.length===2&&A.state.root.map(n=>n.name).join()==='a,b',J(A.state.root.map(n=>n.name)));
+ await A.saveNow();
+ const revs=await A.store.listRevs(A.pid);
+ ok('the version being replaced (5 layers) was saved first as a "Before restoring" revision',revs.some(r=>r.kind==='restore'&&/Before restoring/.test(r.label)&&r.n===5),J(revs.map(r=>[r.kind,r.label,r.n])));
+ ok('the other checkpoints are still there',revs.some(r=>r.rid===c1.rid)&&revs.some(r=>r.rid===c2.rid),J(revs.map(r=>r.label)));
+ A.undo();await sleep(200);
+ ok('Undo takes the restore back (5 layers again)',A.state.root.length===5,A.state.root.length);
+ // 3. cancel
+ A.state.root.length=2;A.commit();await A.saveNow();
+ p=A.restoreRevision(c2.rid);await click('Cancel');const res2=await race(p);
+ ok('cancelling the confirm restores nothing',res2===false&&A.state.root.length===2,J({res2,n:A.state.root.length}));
+ // 4. refusals
+ const other=await A.createProject('Other',st('Other',['o1']));await A.saveNow();const oc=await A.saveCheckpoint('other cp');
+ await A.openProject(pid);await sleep(500);
+ const resO=await race(A.restoreRevision(oc.rid));
+ ok("another project's revision cannot be restored into this one",resO===false&&A.pid===pid&&!A.state.root.some(n=>n.name==='o1'),J({resO,names:A.state.root.map(n=>n.name)}));
+ const realGet=A.store.getRev;const dmg={rid:'rdmg',pid:pid,label:'damaged',ts:Date.now(),state:null};A.store.getRev=async rid=>rid==='rdmg'?dmg:realGet.call(A.store,rid);
+ const nameBefore=A.state.root.map(n=>n.name).join();
+ p=A.restoreRevision(dmg.rid);await click('Restore');const resD=await race(p);
+ ok('a damaged revision is refused and the canvas is untouched',resD===false&&A.state.root.map(n=>n.name).join()===nameBefore,J({resD,names:A.state.root.map(n=>n.name)}));
+ A.store.getRev=realGet;const resM=await race(A.restoreRevision('r-does-not-exist'));
+ ok('a missing revision id is refused',resM===false,String(resM));
+ // 5. hostile label
+ const ch=await A.saveCheckpoint('<img src=x onerror=window.__pwn=1>'.repeat(40));
+ ok('hostile / very long checkpoint label is cleaned and stored as text',ch&&ch.label.length<=120,ch&&ch.label.length);
+ await A.historyDialog();await waitFor(()=>D.querySelector('.hist-row'),50);const hd=D.querySelector('.hist');
+ ok('history dialog lists checkpoints and renders the label as text (no element, no script)',!!hd&&!hd.querySelector('img')&&W.__pwn===undefined&&hd.querySelectorAll('.hist-row').length>=3&&Array.from(hd.querySelectorAll('.hist-label')).some(e=>e.textContent.indexOf('<img')>=0),hd&&hd.querySelectorAll('.hist-row').length);
+ await click('Close');
+ // 6. bulk delete makes an automatic safety checkpoint
+ A.state={...A.state,root:Array.from({length:8},(_,i)=>rect('k'+i,i*30))};A.sel=[];A.commit();await A.saveNow();
+ A.select(A.state.root.map(n=>n.id));A.deleteSel();await sleep(800);
+ const rv=await A.store.listRevs(A.pid);
+ ok('deleting 5+ layers at once leaves an automatic "Before deleting" checkpoint with the old count',rv.some(r=>/Before deleting \d+ layers/.test(r.label)&&r.n===8),J(rv.map(r=>[r.label,r.n])));
+ // 7. cap: 40 revisions, manual ones outlive automatic ones
+ await A.addRevision(A.pid,st('c',['cap-manual']),'KEEP ME','manual');
+ for(let i=0;i<45;i++)await A.addRevision(A.pid,st('c',['cap'+i]),'auto '+i,'auto');
+ const rc=await A.store.listRevs(A.pid);
+ ok('revisions are capped at '+W.A.REV_MAX,rc.length===W.A.REV_MAX,rc.length);
+ ok('the cap drops automatic revisions first: manual checkpoints survive',rc.some(r=>r.label==='KEEP ME')&&rc.some(r=>r.rid===c1.rid),J(rc.filter(r=>r.kind==='manual').map(r=>r.label)));
+ ok('the newest automatic revision is kept',rc.some(r=>r.label==='auto 44'),'missing');
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>

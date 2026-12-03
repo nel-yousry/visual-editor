@@ -56,7 +56,7 @@ Gradients (NOT STARTED), image filters (NOT STARTED), text spans/rich text (NOT 
 Core DONE. Missing: asset folders, missing-asset recovery tests, safe delete of a used asset (partially handled with an undo trash).
 
 ## Phase 5: Projects and storage
-New/open/save/duplicate/delete, autosave: DONE (`tests/save-load`, 25). Crash recovery: DONE and tested end to end (`tests/crash-recovery`, 22: dead-session draft offered, Recover, Discard, live tab's draft not offered, corrupt/identical/orphan slots, hostile draft). Version history: the feature exists (checkpoints, automatic revisions, restore); its own test suite is next. Cloud storage: out of scope (see Future).
+New/open/save/duplicate/delete, autosave: DONE (`tests/save-load`, 25). Crash recovery: DONE and tested end to end (`tests/crash-recovery`, 22: dead-session draft offered, Recover, Discard, live tab's draft not offered, corrupt/identical/orphan slots, hostile draft). Version history: DONE and tested (`tests/version-history`, 18: checkpoints, de-duplication, restore with safety checkpoint and Undo, cancel, refusal of damaged/foreign/missing revisions, hostile labels, bulk-delete safety checkpoint, 40-revision cap keeps manual ones). Cloud storage: out of scope (see Future).
 
 ## Phase 6: Code Studio
 Highlighting, line numbers, find/replace, format: DONE as features, NEEDS TESTING. Code folding: DEFERRED (owner decision, safety). Preserving comments on canvas edit: DONE and live (`tests/comment-preserve`, 20).

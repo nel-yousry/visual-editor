@@ -1,2 +1,2 @@
 #!/bin/bash
-exec "$(dirname "$0")/../run-harness.sh" hostile-import "$@"
+VTB="${VTB:-240000}" exec "$(dirname "$0")/../run-harness.sh" hostile-import "$@"
