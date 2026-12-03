@@ -1503,7 +1503,51 @@ ui.renderInsert = function(){
       const ab = A.state.artboard; n.x = Math.round(A.clamp(c.x - n.w/2, 0, Math.max(0, ab.w - n.w))); n.y = Math.round(A.clamp(c.y - n.h/2, 0, Math.max(0, ab.h - n.h))); n.name = A.uniqueName(p.label); A.sel = [n.id]; A.commit(); };
     g.appendChild(b);
   });
+  const ih = document.createElement('div'); ih.className = 'ins-head'; ih.textContent = 'Icons'; g.appendChild(ih);
+  const ig = document.createElement('div'); ig.id = 'icon-grid'; ig.style.cssText = 'grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:6px'; g.appendChild(ig);
+  A.ICONS.forEach(ico => {
+    const b = document.createElement('button'); b.className = 'ins icon-btn'; b.dataset.icon = ico[0]; b.title = ico[1]; b.setAttribute('aria-label', 'Add icon ' + ico[1]); b.style.cssText = 'padding:8px;display:flex;align-items:center;justify-content:center';
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ico[2] + '</svg>';
+    b.onclick = () => { const c = A.insertCenter(); const n = A.addNode('html', 0, 0, null, null, {w:48, h:48, html:A.iconSvg(ico[0])}); const ab = A.state.artboard;
+      n.x = Math.round(A.clamp(c.x - 24, 0, Math.max(0, ab.w - 48))); n.y = Math.round(A.clamp(c.y - 24, 0, Math.max(0, ab.h - 48))); n.name = A.uniqueName(ico[1] + ' icon'); A.sel = [n.id]; A.commit(); };
+    ig.appendChild(b);
+  });
 };
+/* Icon library: simple 24x24 line icons (stroke, no fill). An icon is inserted as a normal Custom HTML block holding inline SVG, so it exports as plain SVG and needs no new saved field. Colour: change `color:` in the block's style. */
+A.ICONS = [
+  ['check', 'Check', '<path d="M20 6 9 17l-5-5"/>'],
+  ['x', 'Close', '<path d="M18 6 6 18M6 6l12 12"/>'],
+  ['plus', 'Plus', '<path d="M12 5v14M5 12h14"/>'],
+  ['minus', 'Minus', '<path d="M5 12h14"/>'],
+  ['arrow-right', 'Arrow right', '<path d="M5 12h14M13 6l6 6-6 6"/>'],
+  ['arrow-left', 'Arrow left', '<path d="M19 12H5M11 6l-6 6 6 6"/>'],
+  ['arrow-up', 'Arrow up', '<path d="M12 19V5M6 11l6-6 6 6"/>'],
+  ['arrow-down', 'Arrow down', '<path d="M12 5v14M6 13l6 6 6-6"/>'],
+  ['chevron-right', 'Chevron right', '<path d="m9 6 6 6-6 6"/>'],
+  ['chevron-down', 'Chevron down', '<path d="m6 9 6 6 6-6"/>'],
+  ['menu', 'Menu', '<path d="M4 6h16M4 12h16M4 18h16"/>'],
+  ['search', 'Search', '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'],
+  ['home', 'Home', '<path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/>'],
+  ['user', 'User', '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>'],
+  ['mail', 'Mail', '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'],
+  ['phone', 'Phone', '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>'],
+  ['heart', 'Heart', '<path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z"/>'],
+  ['star', 'Star', '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'],
+  ['calendar', 'Calendar', '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'],
+  ['clock', 'Clock', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],
+  ['link', 'Link', '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'],
+  ['download', 'Download', '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'],
+  ['upload', 'Upload', '<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>'],
+  ['globe', 'Globe', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>'],
+  ['code', 'Code', '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>'],
+  ['play', 'Play', '<path d="M7 4v16l13-8z"/>'],
+  ['lock', 'Lock', '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'],
+  ['bell', 'Bell', '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4z"/><path d="M10 21h4"/>'],
+  ['shield', 'Shield', '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>'],
+  ['cart', 'Cart', '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.5 12h11L21 7H6"/>'],
+  ['image', 'Picture', '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>']
+];
+A.iconSvg = (name, size) => { const i = A.ICONS.find(x => x[0] === name); if(!i) return ''; const z = size ? ' width="' + size + '" height="' + size + '"' : ' width="100%" height="100%"'; return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"' + z + ' fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;color:#111111">' + i[2] + '</svg>'; };
 A.PRESETS = [
   {id:'title', label:'Large title', type:'heading', o:{text:'Large title', ts:'heading', fs:64, fw:'800', w:560, h:80, lh:1.1, ls:-1.5}},
   {id:'section', label:'Section heading', type:'heading', o:{text:'Section heading', ts:'heading', fs:36, fw:'700', w:420, h:50, lh:1.2, ls:-0.5}},

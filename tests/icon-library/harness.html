@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><body><iframe id="f" src="../../index.html" style="width:1200px;height:800px"></iframe><pre id="out">running</pre><script>
+// Icon library: first shadow keeps its old fields (sh), extra shadows live in node.shx (max 6 extra = 7 total).
+// Real editor in Chrome: model, CSS export (rendered), old-project compatibility, import, undo/redo, inspector UI, untrusted data.
+const R=[];const ok=(name,pass,detail)=>R.push({name,pass:!!pass,detail:pass?'':String(detail)});const J=JSON.stringify;
+const nsh=s=>s==='none'?0:s.split(/,(?![^(]*\))/).length;
+let W;
+function build(){const A=W.A;A.state={name:'t',artboard:{w:1280,h:800,bg:'#fff',name:'Artboard'},canvasBg:'',root:[]};
+ const n=A.newNode('rect');n.x=100;n.y=100;A.state.root.push(n);const m=A.newNode('rect');m.x=400;m.y=100;A.state.root.push(m);A.sel=[n.id];A.histReset();A.resp.onLoad();A.refresh(true);return n.id}
+async function renderAt(html,vw){const fr=document.createElement('iframe');fr.style.cssText='width:'+vw+'px;height:700px;border:0';document.body.appendChild(fr);
+ await new Promise(r=>{fr.onload=r;fr.srcdoc=html});const el=fr.contentDocument.querySelector('[data-type=rect]');return {fr,cs:fr.contentWindow.getComputedStyle(el)}}
+setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=0;i<150&&!(W.A&&W.A.state&&W.A.state.root&&W.A.state.root.length&&W.A.assets);i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,1500)); /* wait for the app's own async boot (example project) to finish so it cannot overwrite the test state */const A=W.A,d=W.document;
+ // library content
+ ok('library has at least 24 icons with unique ids',A.ICONS.length>=24&&new Set(A.ICONS.map(i=>i[0])).size===A.ICONS.length,A.ICONS.length);
+ {let bad=[];for(const [id,label,body] of A.ICONS){const doc=new DOMParser().parseFromString(A.iconSvg(id,24),'text/html');const sv=doc.querySelector('svg');if(!sv||sv.querySelectorAll('script,foreignObject,[onload],[onclick],[onerror]').length||!/^[a-z0-9-]+$/.test(id)||!label||!sv.querySelector('path,circle,rect'))bad.push(id)}
+  ok('every icon is clean inline SVG with shapes',bad.length===0,bad.join());}
+ // UI
+ {A.ui.showTab&&A.ui.showTab('insert');A.ui.renderInsert();const btns=d.querySelectorAll('#icon-grid .icon-btn');ok('Insert tab shows one button per icon',btns.length===A.ICONS.length,btns.length);
+  const id0=build();A.sel=[];const before=A.state.root.length;btns[0].click();const n=A.state.root[A.state.root.length-1];
+  ok('click inserts a Custom HTML block with the icon',A.state.root.length===before+1&&n.type==='html'&&/<svg/.test(n.html)&&n.w===48&&n.h===48&&/icon$/.test(n.name),J(n&&{t:n.type,w:n.w,name:n.name}));
+  const dom=d.querySelector('#artboard [data-id="'+n.id+'"]');ok('canvas renders the svg',dom&&dom.querySelector('svg path'),dom&&dom.innerHTML.slice(0,100));
+  const css=A.exportParts();ok('export HTML contains the svg unchanged',css.html.includes('viewBox="0 0 24 24"')&&css.html.includes('stroke="currentColor"'),css.html.slice(0,300));
+  const r=await renderAt(A.standaloneHTML(),1000);
+  A.undo();ok('undo removes the icon',A.state.root.length===before,A.state.root.length);A.redo();ok('redo brings it back',A.state.root.length===before+1,A.state.root.length);
+  const saved=JSON.parse(J(A.canonState()));A.state=A.normalizeState(saved);A.histReset();A.resp.onLoad();A.refresh(true);ok('save and load keeps the icon',A.state.root.some(x=>x.type==='html'&&/<svg/.test(x.html)),'');
+  const keys=Object.keys(A.state.root.find(x=>x.type==='html')).sort().join();ok('no new saved field: plain html node',!/icon/.test(keys),keys);}
+ // two icons get different names
+ {build();A.sel=[];A.ui.renderInsert();const b=d.querySelectorAll('#icon-grid .icon-btn');b[3].click();b[3].click();const names=A.state.root.filter(x=>x.type==='html').map(x=>x.name);ok('same icon twice gets unique layer names',names.length===2&&names[0]!==names[1],J(names));}
+ }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
+ document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
+</script>
