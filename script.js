@@ -1104,13 +1104,33 @@ viewport.addEventListener('dblclick', e => {
 
 /* inline text editing */
 A.editing = null;
+/* Apply a style to characters [s,e) of a node: prop is b/i/u (toggle: set when any of the range is off, else clear) or c (colour, '' clears). */
+A.applyRt = (n, s, e, prop, val) => { const len = String(n.text || '').length; s = Math.max(0, s); e = Math.min(len, e); if(!(e > s)) return false;
+  const cur = A.cleanRt(n.rt, len) || [], cuts = new Set([0, len, s, e]); cur.forEach(r => { cuts.add(r.s); cuts.add(r.e); }); const pts = [...cuts].sort((x, y) => x - y), segs = [];
+  for(let k = 0; k + 1 < pts.length; k++){ const a0 = pts[k], b0 = pts[k + 1], o = Object.assign({}, cur.find(r => r.s <= a0 && r.e >= b0) || {}, {s:a0, e:b0}); segs.push(o); }
+  const inR = o => o.s >= s && o.e <= e; if(prop !== 'c') val = !segs.filter(inR).every(o => o[prop] === true);
+  segs.forEach(o => { if(!inR(o)) return; if(prop === 'c'){ if(val) o.c = val; else delete o.c; } else if(val) o[prop] = true; else delete o[prop]; });
+  const m = []; segs.forEach(o => { const l = m[m.length - 1]; if(l && l.e === o.s && ['b', 'i', 'u', 'c'].every(k => l[k] === o[k])) l.e = o.e; else m.push(o); });
+  const c = A.cleanRt(m, len); if(c) n.rt = c; else delete n.rt; return true; };
+A.rtToolbar = (id, d) => { const f = A.find(id); if(!f) return null;
+  const offs = () => { const sel = getSelection(); if(!sel.rangeCount || !d.contains(sel.anchorNode) || d.innerText.replace(/\n$/, '') !== d.textContent) return null; const r = sel.getRangeAt(0); const p = document.createRange(); p.selectNodeContents(d); p.setEnd(r.startContainer, r.startOffset); const s0 = p.toString().length; return {s:s0, e:s0 + r.toString().length}; };
+  const apply = (prop, val) => { const o = offs(); if(!o || o.e <= o.s) return; const n = f.node; n.text = d.textContent; if(!A.applyRt(n, o.s, o.e, prop, val)) return; d.innerHTML = A.richHtml(n);
+    const pos = (node, k) => { const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT); let t, acc = 0; while((t = w.nextNode())){ if(acc + t.length >= k) return [t, k - acc]; acc += t.length; } return [d, d.childNodes.length]; };
+    const rg = document.createRange(), a1 = pos(d, o.s), b1 = pos(d, o.e); rg.setStart(a1[0], a1[1]); rg.setEnd(b1[0], b1[1]); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); A.ui.renderInspector(); };
+  const tb = document.createElement('div'); tb.id = 'rt-bar'; tb.setAttribute('role', 'toolbar'); tb.setAttribute('aria-label', 'Text style'); tb.style.cssText = 'position:fixed;z-index:9999;display:flex;gap:2px;padding:3px;background:#1b1d27;border:1px solid #3a3f55;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.4)';
+  [['b', 'B', 'Bold (Ctrl+B)', 'font-weight:700'], ['i', 'I', 'Italic (Ctrl+I)', 'font-style:italic'], ['u', 'U', 'Underline (Ctrl+U)', 'text-decoration:underline']].forEach(x => { const b = document.createElement('button'); b.type = 'button'; b.dataset.rt = x[0]; b.textContent = x[1]; b.title = x[2]; b.setAttribute('aria-label', x[2]); b.style.cssText = 'width:26px;height:26px;border:0;border-radius:4px;background:#2a2e40;color:#fff;cursor:pointer;' + x[3]; b.addEventListener('click', () => apply(x[0])); tb.appendChild(b); });
+  const ci = document.createElement('input'); ci.type = 'color'; ci.value = '#ff0000'; ci.title = 'Text colour'; ci.setAttribute('aria-label', 'Text colour'); ci.dataset.rt = 'c'; ci.style.cssText = 'width:26px;height:26px;padding:0;border:0;background:none;cursor:pointer'; ci.addEventListener('input', () => apply('c', ci.value)); tb.appendChild(ci);
+  const x = document.createElement('button'); x.type = 'button'; x.dataset.rt = 'x'; x.textContent = '\u00d7'; x.title = 'Clear colour'; x.setAttribute('aria-label', 'Clear colour'); x.style.cssText = 'width:26px;height:26px;border:0;border-radius:4px;background:#2a2e40;color:#fff;cursor:pointer'; x.addEventListener('click', () => apply('c', '')); tb.appendChild(x);
+  tb.addEventListener('mousedown', ev => { ev.preventDefault(); });
+  const r = d.getBoundingClientRect(); tb.style.left = Math.max(4, r.left) + 'px'; tb.style.top = Math.max(4, r.top - 40) + 'px'; document.body.appendChild(tb); tb._apply = apply; return tb; };
 A.editText = function(id){
   const f = A.find(id), d = domMap.get(id); if(!f || !d || !A.TYPES[f.node.type].textual) return;
   A.editing = id; d.contentEditable = 'true'; d.spellcheck = false; d.style.textTransform = 'none'; /* innerText would otherwise return the transformed (e.g. UPPERCASE) text */ A.renderOverlay();
   d.focus(); const rg = document.createRange(); rg.selectNodeContents(d); const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
+  const tb = A.rtToolbar(id, d); d.addEventListener('blur', ev => { if(tb) tb.remove(); }, {once:true});
   d.addEventListener('blur', A.endEdit, {once:true});
   d.addEventListener('input', () => { { const o = f.node.text, nt = d.innerText.replace(/\n$/, ''); A.shiftRt(f.node, o, nt); f.node.text = nt; } A.ui.renderInspector(); });
-  d.addEventListener('keydown', ev => { if(ev.key === 'Escape'){ ev.preventDefault(); d.blur(); } ev.stopPropagation(); });
+  d.addEventListener('keydown', ev => { if(ev.key === 'Escape'){ ev.preventDefault(); d.blur(); } else if((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && 'biu'.includes(ev.key.toLowerCase()) && ev.key.length === 1 && tb){ ev.preventDefault(); tb._apply(ev.key.toLowerCase()); } ev.stopPropagation(); });
 };
 A.endEdit = function(){
   const id = A.editing; if(!id) return; A.editing = null;

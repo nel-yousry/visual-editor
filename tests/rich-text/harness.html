@@ -40,6 +40,23 @@ setTimeout(async()=>{try{W=document.getElementById('f').contentWindow;for(let i=
  {const n=mk();n.rt=[{s:0,e:5,b:true}];A.commit();const p=A.exportParts();const r=await A.code.parse(p.html,p.css);const f=[];A.walk(r.root,x=>{if(x.type==='text')f.push(x)});
   ok('code studio keeps full text',f.some(x=>x.text==='Hello world'),J(f.map(x=>x.text)));
   ok('code studio keeps bold span',f.some(x=>x.rt&&x.rt.length===1&&x.rt[0].b===true&&x.rt[0].s===0&&x.rt[0].e===5),J(f.map(x=>x.rt)));}
+ // UI: toolbar + shortcuts
+ {const n=mk();n.text='Hello world';A.commit();A.editText(n.id);await new Promise(r=>setTimeout(r,100));const d=W.document.querySelector('.el[data-id="'+n.id+'"]');
+  const bar=W.document.getElementById('rt-bar');ok('toolbar appears while editing',!!bar&&bar.querySelectorAll('button').length>=4,'');
+  const tn=d.firstChild;const rg=W.document.createRange();rg.setStart(tn,0);rg.setEnd(tn,5);const sl=W.getSelection();sl.removeAllRanges();sl.addRange(rg);
+  bar.querySelector('[data-rt=b]').click();ok('bold button sets range 0-5',J(n.rt)==='[{"s":0,"e":5,"b":true}]',J(n.rt));
+  ok('DOM shows bold span and selection kept',d.querySelectorAll('span').length===1&&W.getSelection().toString()==='Hello',d.innerHTML+'|'+W.getSelection().toString());
+  bar.querySelector('[data-rt=b]').click();ok('bold button toggles off',n.rt===undefined,J(n.rt));
+  bar.querySelector('[data-rt=i]').click();bar.querySelector('[data-rt=u]').click();ok('italic+underline stack',J(n.rt)==='[{"s":0,"e":5,"i":true,"u":true}]',J(n.rt));
+  const ci=bar.querySelector('[data-rt=c]');ci.value='#00ff00';ci.dispatchEvent(new W.Event('input'));ok('colour sets c',n.rt&&n.rt[0].c==='#00ff00',J(n.rt));
+  bar.querySelector('[data-rt=x]').click();ok('clear colour',n.rt&&n.rt[0].c===undefined,J(n.rt));
+  d.dispatchEvent(new W.KeyboardEvent('keydown',{key:'b',ctrlKey:true,bubbles:true,cancelable:true}));ok('Ctrl+B shortcut applies bold',n.rt&&n.rt[0].b===true,J(n.rt));
+  d.blur();await new Promise(r=>setTimeout(r,100));ok('toolbar removed after editing',!W.document.getElementById('rt-bar'),'');ok('spans survive end of edit',n.text==='Hello world'&&n.rt&&n.rt[0].e===5,J(n.rt)+n.text);
+  ok('export has span after UI edit',A.exportParts().html.includes('<span style='),'');}
+ // applyRt unit
+ {const n=mk();n.rt=[{s:0,e:5,b:true}];A.applyRt(n,3,8,'b');ok('applyRt: partly bold range becomes all bold',J(n.rt)==='[{"s":0,"e":8,"b":true}]',J(n.rt));
+  A.applyRt(n,2,4,'b');ok('applyRt: toggling inside splits',J(n.rt)==='[{"s":0,"e":2,"b":true},{"s":4,"e":8,"b":true}]',J(n.rt));
+  ok('applyRt: empty range is a no-op',A.applyRt(n,3,3,'i')===false,'');}
  }catch(e){R.push({name:'ERROR',pass:false,detail:String(e&&e.stack||e)})}
  document.getElementById('out').textContent=JSON.stringify(R);document.title='done'},2500);
 </script>
